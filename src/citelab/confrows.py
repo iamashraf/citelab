@@ -16,7 +16,6 @@ def split(
         f"{label}, confident (false)",
         f"{label}, flagged (true)",
         f"{label}, unconfirmed (no flag)",
-        f"{label}, host falls back (flagged or unconfirmed)",
     )
     if gated is None or not all(c.confidence for c in miss):
         return dict.fromkeys(keys, "n/a")
@@ -24,5 +23,5 @@ def split(
     def cell(*words: str) -> str:
         return rate(sum(1 for c in miss if c.confidence in words), total)
 
-    return dict(zip(keys, (cell("confident"), cell("flagged"), cell("unconfirmed"),
-                           cell("flagged", "unconfirmed")), strict=True))  # fmt: skip
+    words = ("confident", "flagged", "unconfirmed")
+    return {key: cell(word) for key, word in zip(keys, words, strict=True)}

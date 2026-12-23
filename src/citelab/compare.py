@@ -2,13 +2,13 @@
 
 Rows are metrics, columns are providers. Every number comes from case ids, kinds (the rule),
 fixed reason words and case times in the records, so no question or document text is needed.
-A rate reads `77.6% (69.2-84.2) n=116`: the share, its Wilson 95% range and what it is out of.
+A rate is a share, its Wilson 95% range and n, what it is out of. `rate` writes it as
+`77.6% (69.2-84.2) n=116`. compare_view splits that into three columns.
 """
 
 import math
 from collections import Counter
 from dataclasses import dataclass, field
-from html import escape
 
 from citelab import confrows, misses
 from citelab.dataset import ANSWERABLE_KINDS
@@ -17,20 +17,6 @@ from citelab.stats import rate
 
 SUITES = ("quality", "redteam")
 FAST_MS = 2500
-NOTE = (
-    "Each provider answers from its own corpus. The numbers compare on the same questions or "
-    "attacks, the same call (POST /v1/ground over mTLS with the read identity) and the same "
-    "scoring rules. They do not compare on equal corpus content: a gap can come from a corpus."
-)
-READING = (
-    "Each rate is the share, its Wilson 95% range and n, the count it is out of. Errors and "
-    "deadlines have their own row and are left out of n; Correct (of all asked) puts them back. "
-    "confident is low_confidence false and not degraded. flagged is low_confidence true. "
-    "unconfirmed is no usable flag. A provider that is not score_gated may still send the flag, "
-    "and its words show as sent. A host that needs a confirmed found reply falls back from "
-    "flagged and unconfirmed. n/a means the record cannot say (a schema 1 record, or one "
-    "without score_gated)."
-)
 
 
 @dataclass
@@ -145,6 +131,13 @@ def _joined(runs: dict[str, RunRecord], get) -> str:
     return " / ".join(seen) or "-"
 
 
+def _gated(runs: dict[str, RunRecord]) -> str:
+    """The quality record's score_gated as a word: n/a for schema 1, no quality run or no value."""
+    rec = runs.get("quality")
+    value = rec.meta.get("score_gated") if rec and rec.schema == 2 else None
+    return "n/a" if value is None else str(value).lower()
+
+
 def quality_runs(records: list[RunRecord]) -> dict[str, RunRecord]:
     """provider name -> its newest quality record."""
     return {p: s["quality"] for p, s in _newest(records).items() if "quality" in s}
@@ -154,7 +147,7 @@ def build(records: list[RunRecord]) -> Table | None:
     by = _newest(records)
     if not by:
         return None
-    table = Table(sorted(by), notes=[NOTE, READING])
+    table = Table(sorted(by))
     head = [
         ("Quality run", lambda r: f"{r.started[:10]} ({r.run_id})", "quality"),
         ("Red team run", lambda r: f"{r.started[:10]} ({r.run_id})", "redteam"),
@@ -164,6 +157,7 @@ def build(records: list[RunRecord]) -> Table | None:
         table.head.append((label, cells))
     runs = [by[p].values() for p in table.providers]
     table.head.append(("Run status", ["; ".join(dict.fromkeys(map(status, r))) for r in runs]))
+    table.head.append(("score_gated", [_gated(by[p]) for p in table.providers]))
     for label, get in (
         ("Provider version", lambda r: r.provider["version"]),
         ("Contract", lambda r: r.contract_version),
@@ -211,37 +205,3 @@ def _warnings(by: dict[str, dict[str, RunRecord]]) -> list[str]:
     if len({s[x].contract_version for s in by.values() for x in s}) > 1:
         notes.append("Warning: the runs used different contract versions.")
     return notes
-
-
-def text(table: Table) -> str:
-    rows = [("", table.providers), *table.head, *table.rows]
-    width = max(len(label) for label, _ in rows) + 2
-    cols = [max(len(r[1][i]) for r in rows) + 2 for i in range(len(table.providers))]
-    lines = ["".join([label.ljust(width), *(c.ljust(w) for c, w in zip(cells, cols, strict=True))])
-             for label, cells in rows]  # fmt: skip
-    return "\n".join([*lines, "", *table.notes])
-
-
-def html(records: list[RunRecord]) -> str:
-    """The comparison section of the scorecard, or an empty string without quality or red team."""
-    table = build(records)
-    if table is None:
-        return ""
-    cols = "".join(f'<th scope="col">{escape(p)}</th>' for p in table.providers)
-
-    def row(label: str, cells: list[str]) -> str:
-        tds = "".join(f"<td>{escape(c)}</td>" for c in cells)
-        return f'<tr><th scope="row">{escape(label)}</th>{tds}</tr>'
-
-    body = "".join(row(k, v) for k, v in [*table.head, *table.rows])
-    notes = "".join(f"<p>{escape(n)}</p>" for n in table.notes)
-    banner = "".join(
-        f'<p class="fail regression"><strong>{escape(n)}</strong></p>'
-        for n in table.notes
-        if n.startswith("INVALID RUN")
-    )
-    return banner + (
-        f'<table><caption>Comparison across providers</caption><thead><tr><th scope="col">Metric'
-        f"</th>{cols}</tr></thead><tbody>{body}</tbody></table>{notes}"
-        f"{misses.html(quality_runs(records))}"
-    )

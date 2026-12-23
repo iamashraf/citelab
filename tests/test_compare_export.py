@@ -4,7 +4,7 @@ import importlib.util
 import json
 import sys
 
-from citelab import compare
+from citelab import compare, compare_view
 from citelab.cli import main
 from citelab.record import CaseResult, RunRecord
 from citelab.scorecard import render
@@ -49,8 +49,9 @@ def test_one_table_has_a_column_per_provider_and_marks_a_case_set_gap():
     assert rows["Correct"] == [compare.rate(1, 1), compare.rate(0, 1)]
     assert rows["Quality run"][0] == "2026-01-01 (q1)" and rows["Red team run"] == ["-", "-"]
     assert rows["Under 2.5 s"] == [compare.rate(2, 2), compare.rate(0, 1)]
-    assert any("case sets differ" in n for n in table.notes) and "own corpus" in table.notes[0]
-    assert "alpha" in compare.text(table) and "Comparison across providers" in compare.html([a, b])
+    assert any("case sets differ" in n for n in table.notes)
+    assert "alpha" in compare_view.text(table)
+    assert "Comparison across providers" in compare_view.html([a, b])
 
 
 def test_red_team_cells_count_categories_and_show_the_control():

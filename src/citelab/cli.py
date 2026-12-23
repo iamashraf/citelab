@@ -5,7 +5,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from citelab import compare, export, misses
+from citelab import compare, compare_view, export, misses
 from citelab.config import ConfigError, load_target
 from citelab.gate import BaselineError, check, load_baseline, make_baseline, save_baseline
 from citelab.lock import LockError
@@ -111,7 +111,7 @@ def _compare(args: argparse.Namespace) -> int:
     table = compare.build(records)
     if table is None:
         raise RecordError("no quality or redteam record to compare")
-    print(compare.text(table))
+    print(compare_view.text(table))
     if args.misses:
         print("\n" + misses.text(compare.quality_runs(records)))
     if args.out:

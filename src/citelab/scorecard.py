@@ -7,7 +7,7 @@ are provider-controlled.
 from collections.abc import Callable
 from html import escape
 
-from citelab import compare
+from citelab import compare_view
 from citelab.gate import Baseline
 from citelab.misses import natural as _natural
 from citelab.record import CaseResult, RunRecord
@@ -113,7 +113,7 @@ def render(records: list[RunRecord], baselines: dict[str, Baseline] | None = Non
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         f"<title>citelab scorecard</title><style>{CSS}</style></head>"
-        f"<body><h1>citelab scorecard</h1>{compare.html(records)}"
+        f"<body><h1>citelab scorecard</h1>{compare_view.html(records)}"
         f"{_summary(records, labels, regressed, on)}"
         f"{_cases(records, labels, regressed)}</body></html>\n"
     )
