@@ -90,7 +90,7 @@ def _page_text(evidence: list[dict[str, Any]]) -> str:
     return "\n".join(parts).casefold()
 
 
-NUMBER = re.compile(r"(?<![\d.])\d+(?:\.\d+)?(?!\.?\d)")
+NUMBER = re.compile(r"(?<![\d.])(?<!\d,)\d+(?:\.\d+)?(?!\.?\d)")
 
 
 def _has_term(text: str, term: str) -> bool:

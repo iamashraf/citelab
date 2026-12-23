@@ -32,6 +32,8 @@ class Ghost:
 class Store:
     def __init__(self, cfg: Settings):
         self._cfg = cfg
+        self.defects: frozenset[str] = frozenset()  # set by the Core that owns this store
+        self._back = 0
         self._lock = threading.RLock()
         self._records: dict[str, Record] = {}
         self._ghosts: list[Ghost] = []
@@ -40,9 +42,15 @@ class Store:
         self._closed = False
 
     def _now(self) -> datetime:
-        """The provider clock: shifted by clock_offset_s, whole seconds when the filter floors."""
+        """The provider clock: shifted by clock_offset_s, whole seconds when the filter floors or
+        the updated_since_stamp_floored defect is on. updated_at_backwards stamps each call one
+        second earlier than the call before."""
         moment = now() + timedelta(seconds=self._cfg.clock_offset_s)
-        return moment.replace(microsecond=0) if self._cfg.updated_since_floor else moment
+        if "updated_at_backwards" in self.defects:
+            self._back += 1
+            moment -= timedelta(seconds=self._back)
+        whole = self._cfg.updated_since_floor or "updated_since_stamp_floored" in self.defects
+        return moment.replace(microsecond=0) if whole else moment
 
     def other_writer(self) -> None:
         """A second writer on a shared scratch provider: one more tombstone, not live."""

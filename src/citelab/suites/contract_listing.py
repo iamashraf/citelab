@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 
 from citelab.suites.base import Need, case, expect, expect_status, fail, skip
 from citelab.suites.context import Ctx
-from citelab.suites.writes import iso, refused, store, stored_at, updated_at
+from citelab.suites.writes import iso, refused, since_at, store, stored_at, updated_at
 
 MAX_PAGES = 100
 KEYS = ("id", "revision", "state", "content_sha256", "record_sha256", "labels", "supersedes")
@@ -83,7 +83,7 @@ def updated_since_future(ctx: Ctx) -> None:
 def updated_since_just_before(ctx: Ctx) -> None:
     ctx.require_ingest()
     spec, at = stored_at(ctx, lambda n: ctx.doc("I8.7", str(n)))
-    expect(spec.id in _ids(_records(ctx, updated_since=iso(at))), "record_at_filter_missing")
+    expect(spec.id in _ids(_records(ctx, updated_since=since_at(at))), "record_at_filter_missing")
 
 
 @case("I8.7b", "Two lists with the same updated_since are equal", needs=(Need.INGEST,))
@@ -91,9 +91,10 @@ def updated_since_repeatable(ctx: Ctx) -> None:
     ctx.require_ingest()
     first_doc, at = stored_at(ctx, lambda n: ctx.doc("I8.7b", f"a{n}"))
     second_doc = ctx.doc("I8.7b", "b")
-    store(ctx, second_doc)
+    # a second write is never stamped before the first, so a constant or backwards stamp shows
+    expect(updated_at(store(ctx, second_doc)) >= at, "updated_at_went_back")
     mine = {first_doc.id, second_doc.id}
-    since = iso(at)
+    since = since_at(at)
 
     def listed() -> list[tuple[Any, ...]]:
         # only this case's records: a second writer on a shared scratch provider may add others

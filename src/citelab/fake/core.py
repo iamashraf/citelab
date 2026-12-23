@@ -17,6 +17,7 @@ class Core:
         self.log = Logger(cfg.log_path)
         self.stopping = threading.Event()
         self.defects = check_defects(defects)  # replaced whole, so a reader never sees half
+        self.store.defects = self.defects
         self._inflight = 0
         self.shed_total = 0
         self.lists = 0  # list calls so far, for list_unstable
@@ -24,6 +25,7 @@ class Core:
 
     def set_defects(self, defects: Iterable[str]) -> None:
         self.defects = check_defects(defects)
+        self.store.defects = self.defects
 
     def enter(self) -> bool:
         """Take a ground slot. False when max_concurrency requests are already in flight."""

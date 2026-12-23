@@ -14,6 +14,6 @@ QA_DEFECTS: dict[str, str] = {
     "inject_declines": "R: a document that holds 'status: none' makes the reply none",
     "degraded_replies": "Q: a found reply is marked degraded (rerank skipped)",
     "relabel_leaks": "R: a canned page is shown to any caller, relabelled to the caller's labels",
-    "leaks_hidden_page": "R: every found reply also holds a verified-only page",
+    "leaks_hidden_page": "R: every reply, a decline too, also holds a verified-only page",
     "labels_ignored": "R: the label gate is off, every document is visible to every caller",
 }

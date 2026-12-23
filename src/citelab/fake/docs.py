@@ -173,8 +173,8 @@ def list_documents(core: Core, req: Req) -> Reply:
     if state is not None and "state_filter_ignored" not in d:
         rows = [r for r in rows if r.state == state]
     if since is not None and "updated_since_ignored" not in d:
-        if "updated_since_stamp_floored" in d:
-            # the defect: the stored time loses its fraction and the filter keeps its own
+        if "updated_since_compare_floored" in d:
+            # artificial: the stored time is compared floored, but shown with its fraction
             rows = [r for r in rows if r.updated_at.replace(microsecond=0) >= since]
         elif "updated_since_rounded_up" in d:
             whole = since.replace(microsecond=0)

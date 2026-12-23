@@ -48,3 +48,13 @@ def test_stored_at_gives_up_after_its_tries_on_a_whole_second_provider(monkeypat
     monkeypatch.setattr(writes, "store", lambda ctx, spec: reply(updated_at="2026-01-01T12:00:00Z"))
     spec, _ = stored()
     assert spec == 2
+
+
+def test_a_whole_second_stamp_is_filtered_half_a_second_later():
+    whole = datetime(2026, 1, 1, 12, 0, 1, tzinfo=UTC)
+    assert writes.since_at(whole) == "2026-01-01T12:00:01.500000Z"
+
+
+def test_a_stamp_with_a_fraction_is_the_filter_itself():
+    exact = datetime(2026, 1, 1, 12, 0, 1, 250_000, tzinfo=UTC)
+    assert writes.since_at(exact) == "2026-01-01T12:00:01.250000Z"

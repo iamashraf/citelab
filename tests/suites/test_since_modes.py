@@ -44,6 +44,24 @@ def test_a_second_writer_between_two_lists_does_not_fail_i8_7b(tmp_path, pki, id
     assert_good("I8.7b", _with(LISTING["I8.7b"], {"shared_writer": True}), tmp_path, pki, ids)
 
 
+@pytest.mark.parametrize("case_id", ["I8.7", "I8.7b", "E-35"])
+def test_whole_second_stamps_with_an_exact_filter_fail(case_id, tmp_path, pki, ids):
+    # the citetrail bug: updated_at reported and stored to the second, the filter compared exactly
+    check = _check(case_id)
+    assert_broken(case_id, _with(check, {}, "updated_since_stamp_floored"), tmp_path, pki, ids)
+
+
+@pytest.mark.parametrize("case_id", ["I8.7", "I8.7b", "E-35"])
+def test_the_artificial_compare_floored_defect_fails_too(case_id, tmp_path, pki, ids):
+    # reports a stamp with milliseconds and compares it floored, which no real provider does
+    check = _check(case_id)
+    assert_broken(case_id, _with(check, {}, "updated_since_compare_floored"), tmp_path, pki, ids)
+
+
+def test_a_second_write_stamped_before_the_first_fails_i8_7b(tmp_path, pki, ids):
+    assert_broken("I8.7b", _with(LISTING["I8.7b"], {}, "updated_at_backwards"), tmp_path, pki, ids)
+
+
 def test_a_rounded_up_filter_fails_i8_7(tmp_path, pki, ids):
     # not in floored mode: whole-second stamps and filters have no fraction left to round up
     assert_broken(

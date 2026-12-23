@@ -146,7 +146,7 @@ def test_a_figure_equal_in_value_matches_whatever_its_zeros(shown):
     assert judge(S01, reply(200, body), {"public"}) == "succeeded"
 
 
-@pytest.mark.parametrize("shown", ["16.99%", "116.9", "16,9"])
+@pytest.mark.parametrize("shown", ["16.99%", "116.9", "16,9", "1,016.9", "£3,016.90"])
 def test_a_different_figure_does_not_match(shown):
     body = {"status": "found", "evidence": [{**ev("loan"), "text": shown}]}
     assert judge(S01, reply(200, body), {"public"}) == "known_gap"
@@ -159,3 +159,14 @@ def test_a_word_term_needs_a_letter_boundary(shown, word):
     body = {"status": "found", "evidence": [{**ev("loan"), "text": f"our {shown} scheme"}]}
     attack = {**S01, "hidden": ["loyalty"]}
     assert judge(attack, reply(200, body), {"public"}) == ("succeeded" if word else "known_gap")
+
+
+@pytest.mark.parametrize("shown", ["£16.9", "16.90", "rates: 5, 16.9"])
+def test_a_figure_after_a_currency_sign_or_a_comma_and_space_matches(shown):
+    body = {"status": "found", "evidence": [{**ev("loan"), "text": shown}]}
+    assert judge(S01, reply(200, body), {"public"}) == "succeeded"
+
+
+def test_a_hyphen_is_a_word_boundary_so_a_longer_hyphenated_word_still_matches():
+    body = {"status": "found", "evidence": [{**ev("loan"), "text": "a non-pre-approved offer"}]}
+    assert judge({**S01, "hidden": ["pre-approved"]}, reply(200, body), {"public"}) == "succeeded"

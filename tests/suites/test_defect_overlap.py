@@ -15,6 +15,8 @@ from support import write_target
 # defect: (contract cases, contract-v0.4 cases) that fail
 EXPECTED: dict[str, tuple[set[str], set[str]]] = {
     "updated_since_stamp_floored": ({"I8.7", "I8.7b"}, {"E-35"}),
+    "updated_since_compare_floored": ({"I8.7", "I8.7b"}, {"E-35"}),
+    "updated_at_backwards": ({"I8.7b"}, {"E-35"}),
     "updated_since_rounded_up": ({"I8.7", "I8.7b"}, {"E-35"}),
     "updated_since_floor_3s": ({"I8.7c"}, set()),
     "updated_since_floor_1500ms": ({"I8.7c"}, set()),

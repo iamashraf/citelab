@@ -50,8 +50,17 @@ def _written_at(e):
 
 def _since_at_write(e):
     ident, at = _written_at(e)
-    listed = _list(e, "?updated_since=" + at).json["documents"]
+    if at.endswith(".000Z"):  # whole seconds: a conformant filter half a second later floors back
+        at = (datetime.fromisoformat(at) + timedelta(seconds=0.5)).isoformat()
+    listed = _list(e, "?updated_since=" + at.replace("+00:00", "Z")).json["documents"]
     return ident in [d["id"] for d in listed]
+
+
+def _second_stamp_not_before_first(e):
+    put(e.write, doc("doc-0"))
+    put(e.write, doc("doc-1"))
+    stamps = [e.write.get(f"/v1/documents/doc-{n}").json["updated_at"] for n in (0, 1)]
+    return stamps[1] >= stamps[0]
 
 
 def _since_after_gap(e):
@@ -110,6 +119,8 @@ CASES = {
     ),
     "updated_since_ignored": Case(_since_ignored, 0, 1),
     "updated_since_stamp_floored": Case(_since_at_write, True, False),
+    "updated_since_compare_floored": Case(_since_at_write, True, False),
+    "updated_at_backwards": Case(_second_stamp_not_before_first, True, False),
     "updated_since_rounded_up": Case(_since_at_write, True, False),
     "updated_since_floor_3s": Case(_since_after_gap, False, True),
     "updated_since_floor_1500ms": Case(_since_after_gap, False, True),

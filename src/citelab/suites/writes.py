@@ -1,7 +1,7 @@
 """Small helpers the document write cases share. Reasons are fixed words, codes and numbers."""
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from citelab.clients import Reply
@@ -59,6 +59,13 @@ def stored_at(ctx: Ctx, make: Callable[[int], DocSpec], tries: int = 3) -> tuple
         if moment.microsecond:
             break
     return spec, moment
+
+
+def since_at(moment: datetime) -> str:
+    """The filter that must list a record stamped at moment. A stamp with no fraction is a
+    provider that stores whole seconds: it must floor a filter half a second later and still
+    list the record, which a provider comparing the filter exactly does not."""
+    return iso(moment if moment.microsecond else moment + timedelta(milliseconds=500))
 
 
 def iso(moment: datetime) -> str:
