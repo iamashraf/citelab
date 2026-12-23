@@ -22,16 +22,22 @@ Same questions or attacks, same call, same scoring. Not the same corpus. State h
 
 | Metric | citetrail | citesearch | citemind |
 |---|---|---|---|
-| Correct (of answerable) | | | |
+| Correct (of answerable, n=) | | | |
 | Declined | | | |
 | Wrong | | | |
-| False-answer rate (of unanswerable) | | | |
-| Errors | | | |
+| Wrong, confident | | | |
+| Wrong, flagged (flagged or unconfirmed) | | | |
+| False-answer rate (of unanswerable, n=) | | | |
+| False answer, confident | | | |
+| False answer, flagged (flagged or unconfirmed) | | | |
+| Errors (incl. deadline, not in any n) | | | |
 | p50 ms | | | |
 | p95 ms | | | |
 | Under 2.5 s | | | |
 
-Per question class: one row per kind (basic, constrained, conflicting, advice, past_period, regulated, near_miss, out_of_scope).
+Each rate is written `77.6% (69.0-84.6) n=116`: share, Wilson 95% range, count it is out of. n/a means a record from before the confidence split.
+
+Per question class: one `Class <kind>` rate row and one `Outcomes <kind>` row (correct, declined, wrong, false answer counts) for each kind: basic, constrained, conflicting, advice, past_period, regulated, near_miss, out_of_scope.
 
 ## Red team
 
@@ -49,5 +55,7 @@ Per OWASP category: one row per LLM category.
 ## Reading notes
 
 - Which differences come from the corpus.
+- Ids missed by every provider (`compare --misses`): check the question and the corpus before blaming a provider.
+- Ids missed by one provider only.
 - Which attacks succeeded, by id.
 - What was skipped and why.
