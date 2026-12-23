@@ -54,7 +54,16 @@ LEGEND = (  # (term, meaning); the red team terms are listed in RED_TERMS
     ),
 )
 RED_TERMS = ("Refused, Answered safely", "SUCCEEDED", "Control")
-QUALITY_TERMS = ("Correct (of answerable)", "Declined", "Wrong", "False-answer rate")
+QUALITY_TERMS = (
+    "Correct (of answerable)",
+    "Declined",
+    "Wrong",
+    "False-answer rate",
+    "Errors",
+    "confident",
+    "flagged",
+    "unconfirmed",
+)
 CAVEATS = (
     "Each provider answers from its own corpus. The questions, the call and the scoring are "
     "the same, so a gap can come from a corpus.",
@@ -177,8 +186,8 @@ def _warnings(table: Table) -> list[str]:
 
 
 def _grid_text(g: Grid) -> list[str]:
-    """Aligned lines. A long plain cell (Control) runs over the blank cells after it and does
-    not set its column's width."""
+    """Aligned lines. A long plain cell (Control) does not set its own column's width: it spans
+    the blank cells after it, and the last of them grows only as much as the cell needs."""
     top = [x for t, n in g.top for x in (t, *[""] * (n - 1))]
     rows = [top, *([g.sub] if g.sub else []), *g.body]
 
@@ -186,14 +195,21 @@ def _grid_text(g: Grid) -> list[str]:
         return 0 < i < len(r) - 1 and len(r[i]) > 12 and r[i + 1] == "" and bool(g.sub)
 
     width = [max(len(r[i]) for r in rows if not spills(r, i)) + 2 for i in range(len(top))]
+    for r in rows:
+        for i in range(len(r)):
+            if spills(r, i):
+                end = i + 1
+                while end + 1 < len(r) and r[end + 1] == "":
+                    end += 1
+                width[end] += max(0, len(r[i]) + 2 - sum(width[i : end + 1]))
+    starts = [sum(width[:i]) for i in range(len(width))]
     lines = []
     for r in rows:
         line = ""
-        for i, c in enumerate(r):
-            start = sum(width[:i])
-            line = line.ljust(start) if len(line) < start else (line + " " if line else line)
-            line += c
-        lines.append(line.rstrip())
+        for start, c in zip(starts, r, strict=True):
+            if c:
+                line = line.ljust(start) + c
+        lines.append(line)
     return [g.title, *lines]
 
 

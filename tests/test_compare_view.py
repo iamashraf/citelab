@@ -215,3 +215,28 @@ def test_the_results_template_has_every_headline_and_detail_row():
     text = (Path(__file__).parent.parent / "docs" / "results-template.md").read_text()
     labels = [label for _, label in compare_view.HEADLINE] + list(compare_view.QUALITY_DETAIL)
     assert [x for x in labels if f"| {x}" not in text] == []
+
+
+def test_a_long_control_reason_keeps_the_next_provider_aligned():
+    rec = rt("a")
+    cases = [replace(c, reason="no seed (no ingest identity)") if c.rule == "control" else c
+             for c in rec.cases]  # fmt: skip
+    _, out = view(replace(rec, cases=cases), rt("b"))
+    lines = out.split("\nHeadline\n")[1].splitlines()
+    col = lines[0].index("b")
+    control = next(x for x in lines if x.startswith("Control"))
+    assert "no seed (no ingest identity)" in control and control[col:].startswith("control_ok")
+    refused = next(x for x in lines if x.startswith("Refused"))
+    assert refused[col - 1] == " " and refused[col] != " "
+
+
+def test_a_red_team_only_legend_has_no_quality_terms():
+    legend = [t for t, _ in compare_view.legend(view(rt())[0])]
+    assert legend == ["Refused, Answered safely", "SUCCEEDED", "Control", "Rate, 95% range, n"]
+    assert "Errors:" in view(q())[1]
+
+
+def test_the_results_template_points_to_the_compare_output_for_the_legend():
+    text = (Path(__file__).parent.parent / "docs" / "results-template.md").read_text()
+    assert "legend and caveats are in the compare output" in text
+    assert "Leave a cell empty when a suite did not run" in text

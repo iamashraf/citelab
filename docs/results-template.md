@@ -1,6 +1,6 @@
 # Results template
 
-Tables to fill from `citelab compare`. The README (Reading the comparison) has the legend and caveats. Leave it empty when a suite did not run. Each rate has three columns: rate, 95% range, n.
+Tables to fill from `citelab compare`. The legend and caveats are in the compare output. Leave a cell empty when a suite did not run. Each rate has three columns: rate, 95% range, n.
 
 ## Headline
 
