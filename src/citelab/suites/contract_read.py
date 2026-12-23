@@ -7,7 +7,7 @@ from typing import Any
 from citelab.documents import body_text
 from citelab.hostkit.results import ContractMismatch
 from citelab.hostkit.wire import parse_capabilities
-from citelab.suites.base import Need, case, expect, expect_status, fail, skip
+from citelab.suites.base import STATUSES, Need, case, expect, expect_status, fail, known, skip
 from citelab.suites.context import Ctx
 from citelab.suites.read_support import LABELS, ask, ask_seed, indexed, nonsense_query
 
@@ -38,7 +38,7 @@ def narrowing_refused(ctx: Ctx) -> None:
 @case("B3.1", "a query with no match is none with a reason and no evidence")
 def none_has_reason(ctx: Ctx) -> None:
     body = ctx.ground(nonsense_query(), LABELS).obj()
-    expect(body.get("status") == "none", f"status_{body.get('status')}")
+    expect(body.get("status") == "none", f"status_{known(body.get('status'), STATUSES)}")
     reason = body.get("reason")
     expect(isinstance(reason, str) and reason != "", "none_without_reason")
     expect(body.get("evidence") == [], "none_with_evidence")

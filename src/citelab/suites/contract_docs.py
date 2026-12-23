@@ -188,6 +188,11 @@ def one_revision_visible(ctx: Ctx) -> None:
     first = note(ctx, "I7.2", old_terms, revision=1)
     store(ctx, first)
     store(ctx, note(ctx, "I7.2", new_terms, revision=2))
+    fresh = [
+        e for e in evidence(ctx.ground(new_terms, [SEED_LABEL])) if e.get("document_id") == first.id
+    ]
+    if not fresh:
+        skip("n/a: the provider did not find the document by its own words")
     cited = evidence(ctx.ground(old_terms, [SEED_LABEL]))
     mine = [e for e in cited if e.get("document_id") == first.id]
     old_word = old_terms.split()[0]
@@ -205,7 +210,7 @@ def noop_keeps_index_version(ctx: Ctx) -> None:
     before = version(ctx)
     expect_status(ctx.put(second), 200, "repeat")
     expect(version(ctx) == before, "repeat_put_changed_index_version")
-    ctx.delete(first.id, "withdrawn")
+    expect_status(ctx.delete(first.id, "withdrawn"), 200, "delete")
     withdrawn = version(ctx)
-    ctx.delete(first.id, "withdrawn")
+    expect_status(ctx.delete(first.id, "withdrawn"), 200, "repeat_delete")
     expect(version(ctx) == withdrawn, "repeat_delete_changed_index_version")

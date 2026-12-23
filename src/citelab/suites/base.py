@@ -48,6 +48,15 @@ def skip(reason: str) -> NoReturn:
     raise CaseSkipped(reason)
 
 
+STATUSES = ("found", "none")
+
+
+def known(value: object, allowed: tuple[str, ...]) -> str:
+    """A provider value for a failure reason. Only a fixed word is echoed, anything else is 'other',
+    so provider text never reaches a record."""
+    return value if isinstance(value, str) and value in allowed else "other"
+
+
 def expect(condition: object, reason: str) -> None:
     if not condition:
         fail(reason)

@@ -2,18 +2,23 @@
 
 import time
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from contextlib import suppress
+from threading import Barrier, BrokenBarrierError
 
 from citelab.clients import Reply
 from citelab.documents import body_text
 from citelab.hostkit.wire import new_traceparent
-from citelab.suites.base import Need, case, expect, expect_status, skip
+from citelab.suites.base import STATUSES, Need, case, expect, expect_status, known, skip
 from citelab.suites.context import SEED_PARAGRAPH, SEED_QUERY, Ctx
 from citelab.suites.read_support import LABELS, ask, indexed, nonsense_query
 
 ERROR_STATUSES = frozenset({400, 401, 403, 404, 413, 415, 422, 429, 500, 502, 503, 504})
 SHED = (429, 503)
 MAX_BURST = 48
+BARRIER_WAIT_S = 10.0
+MAX_QUERY_PROBE = 100_000  # larger limits are not probed: the case would build a huge query
+MAX_DEADLINE_PROBE_MS = 600_000
+MAX_ITEMS_PROBE = 1_000_000
 # TLS 1.3 handshake, connection set-up and the client's own scheduling: not the provider's time
 DEADLINE_GRACE_MS = 250
 TRACE_WAIT_S = 2.0
@@ -21,10 +26,13 @@ MAX_REQUEST_ID = 128
 MAX_WRITTEN_ITEMS = 8  # the clamp check writes max_items + 1 documents, so only for small limits
 
 
-def _limit(ctx: Ctx, key: str) -> int:
+def _limit(ctx: Ctx, key: str, ceiling: int | None = None) -> int:
+    """A declared limit. The provider is untrusted: a limit above the ceiling is not probed."""
     value = ctx.limits.get(key)
     if type(value) is not int or value < 1:
         skip(f"n/a: limits.{key} is not declared")
+    if ceiling is not None and value > ceiling:
+        skip(f"n/a: limits.{key} is too large to probe")
     return value
 
 
@@ -34,14 +42,14 @@ def _limit(ctx: Ctx, key: str) -> int:
     needs=(Need.SEED,),
 )
 def query_too_long(ctx: Ctx) -> None:
-    limit = _limit(ctx, "max_query_chars")
+    limit = _limit(ctx, "max_query_chars", MAX_QUERY_PROBE)
     reps = max((limit - len(SEED_QUERY)) // 10 + 1, 1)  # still about the seed, so a search finds it
     reply = ctx.ground(SEED_QUERY + " probe fee" * reps, LABELS)
     if reply.status in (413, 422):
         return
     expect_status(reply, 200, "long_query")
     body = reply.obj()
-    expect(body.get("status") == "none", f"long_query_{body.get('status')}")
+    expect(body.get("status") == "none", f"long_query_{known(body.get('status'), STATUSES)}")
     expect(body.get("reason") == "input_too_long", "long_query_reason")
 
 
@@ -78,7 +86,8 @@ def _burst(ctx: Ctx) -> list[Reply]:
         gate = Barrier(size)
 
         def one(_: int) -> Reply:
-            gate.wait()
+            with suppress(BrokenBarrierError):  # a thread that never started must not hang the rest
+                gate.wait(BARRIER_WAIT_S)
             return ctx.ground(nonsense_query(), LABELS)
 
         with ThreadPoolExecutor(max_workers=size) as pool:
@@ -96,7 +105,9 @@ def shed_has_retry_after(ctx: Ctx) -> None:
 
 @case("S2.1", "max_items far above the limit is never a 422")
 def max_items_not_rejected(ctx: Ctx) -> None:
-    reply = ctx.ground(nonsense_query(), LABELS, max_items=_limit(ctx, "max_items") * 1000)
+    reply = ctx.ground(
+        nonsense_query(), LABELS, max_items=_limit(ctx, "max_items", MAX_ITEMS_PROBE) * 1000
+    )
     expect_status(reply, 200, "max_items")
 
 
@@ -136,7 +147,7 @@ def tiny_deadline(ctx: Ctx) -> None:
 
 @case("S9.2", "a deadline above max_deadline_ms is clamped, not refused")
 def big_deadline(ctx: Ctx) -> None:
-    deadline = _limit(ctx, "max_deadline_ms") + 1
+    deadline = _limit(ctx, "max_deadline_ms", MAX_DEADLINE_PROBE_MS) + 1
     expect_status(ctx.ground(nonsense_query(), LABELS, deadline_ms=deadline), 200, "deadline")
 
 
