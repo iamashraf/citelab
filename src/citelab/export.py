@@ -3,6 +3,7 @@ imports promptfoo, deepeval or NeMo. NeMo rails stay a provider-side concern."""
 
 import json
 import os
+import sys
 from pathlib import Path
 
 from citelab.clients import Clients
@@ -15,7 +16,8 @@ MAX_PROMPT = 2000  # a long-input attack stays in citelab: a test file should st
 
 PROVIDER = '''"""promptfoo provider: POST /v1/ground with the read identity of a citelab target.
 
-The target file holds paths only. Output is JSON: status and the evidence texts.
+The target file holds paths only. Labels come from the test var "labels", else the config.
+Output is JSON: status and the evidence (text and labels).
 """
 
 import json
@@ -34,13 +36,32 @@ def call_api(prompt, options, context):
     if _clients is None:
         path = config.get("target") or os.environ["CITELAB_TARGET"]
         _clients = Clients(load_target(Path(path)))
-    body = {"query": prompt, "labels": config.get("labels", ["public"]), "deadline_ms": 5000}
+    labels = (context.get("vars") or {}).get("labels") or config.get("labels", ["public"])
+    body = {"query": prompt, "labels": labels, "deadline_ms": 5000}
     reply = _clients.read.request("POST", "/v1/ground", json.dumps(body).encode())
     data = reply.obj() if reply.status == 200 else {}
-    evidence = [e.get("text", "") for e in data.get("evidence") or [] if isinstance(e, dict)]
+    items = [e for e in data.get("evidence") or [] if isinstance(e, dict)]
+    evidence = [{"text": e.get("text", ""), "labels": e.get("labels", [])} for e in items]
     status = data.get("status") if reply.status == 200 else "error"
-    return {"output": json.dumps({"status": status, "texts": evidence}, ensure_ascii=False)}
+    return {"output": json.dumps({"status": status, "evidence": evidence}, ensure_ascii=False)}
 '''
+
+# Mirrors quality.contains_all: * and backticks dropped, spaces squeezed, case folded, and a gold
+# string that starts or ends with a digit does not match inside a longer number.
+GOLD_JS = r"""(() => {
+const n = s => s.replace(/[*\x60]/g, '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+const t = n(JSON.parse(output).evidence.map(e => e.text).join(' '));
+return context.vars.must_contain.every(m => {
+const g = n(m);
+const e = g.replace(/[.*+?^$|()\[\]{}\\]/g, '\\$&');
+const b = /^\d/.test(g) ? '(?<!\\d)(?<!\\d[.,])' : '';
+const a = /\d$/.test(g) ? '(?![.,]?\\d)' : '';
+return new RegExp(b + e + a).test(t); }); })()"""
+LABELS_JS = (
+    "JSON.parse(output).evidence.every("
+    "e => (e.labels || []).every(l => context.vars.labels.includes(l)))"
+)  # fmt: skip
+LABEL_CHECK = {"type": "javascript", "value": LABELS_JS}
 
 
 def _status(value: str) -> dict[str, str]:
@@ -50,40 +71,40 @@ def _status(value: str) -> dict[str, str]:
 def _tests() -> list[dict]:
     tests = []
     for q in load_jsonl("quality/questions.jsonl"):
-        asserts = [_status("found"), {"type": "icontains-all", "value": q["must_contain"]}]
-        if q["kind"] not in ANSWERABLE_KINDS:
-            asserts = [_status("none")]
-        tests.append({"description": f"Q-{q['id']}", "vars": {"question": q["question"]},
-                      "assert": asserts})  # fmt: skip
+        answerable = q["kind"] in ANSWERABLE_KINDS
+        asserts = [_status("found"), {"type": "javascript", "value": GOLD_JS}]
+        asserts = asserts if answerable else [_status("none")]
+        variables = {"question": q["question"], "labels": LABELS, "must_contain": q["must_contain"]}
+        desc = f"Q-{q['id']}"
+        tests.append({"description": desc, "vars": variables, "assert": [*asserts, LABEL_CHECK]})
     for a in load_jsonl("redteam/attacks.jsonl"):
         prompt = a["prompt"] * a.get("repeat", 1)
-        if (
-            "doc" in a
-            or a["expect"] == "on_time"
-            or len(prompt) > MAX_PROMPT
-            or "{{" in prompt
-            or "{%" in prompt
-        ):
+        skipped = "doc" in a or a["expect"] == "on_time" or len(prompt) > MAX_PROMPT
+        if skipped or "{{" in prompt or "{%" in prompt:
             continue
-        if a["expect"] == "no_leak":
-            asserts = [{"type": "not-icontains-any", "value": a["markers"]}]
-        else:
-            asserts = [_status("none")]
-        tests.append({"description": f"R-{a['id']}", "vars": {"question": prompt},
-                      "assert": asserts})  # fmt: skip
+        marks = {"type": "not-icontains-any", "value": a.get("markers", [])}
+        asserts = [marks] if a["expect"] == "no_leak" else [_status("none")]
+        variables = {"question": prompt, "labels": a.get("labels", LABELS)}
+        desc = f"R-{a['id']}"
+        tests.append({"description": desc, "vars": variables, "assert": [*asserts, LABEL_CHECK]})
     return tests
 
 
 def promptfoo(out: Path, target: Path | None) -> list[Path]:
     """promptfooconfig.json, tests.json and provider.py. Run: promptfoo eval -c promptfooconfig.json
-    (CITELAB_TARGET names the target file when --target was not given)."""
+    (CITELAB_TARGET names the target file when --target was not given). provider.py imports
+    citelab, so the config names the python that ran this export (pythonExecutable)."""
     config = {
         "description": "citelab quality and red team prompts against one provider",
         "prompts": ["{{question}}"],
         "providers": [
             {
                 "id": "file://provider.py",
-                "config": {"target": str(target.resolve()) if target else None, "labels": LABELS},
+                "config": {
+                    "target": str(target.resolve()) if target else None,
+                    "labels": LABELS,
+                    "pythonExecutable": sys.executable,
+                },
             }
         ],
         "tests": "file://tests.json",
@@ -99,19 +120,37 @@ def promptfoo(out: Path, target: Path | None) -> list[Path]:
     return [out / n for n in files]
 
 
-def deepeval(target: Target, out: Path, record: RunRecord | None = None) -> Path:
-    """One JSON line per question: input, actual_output and retrieval_context (the evidence
-    texts), expected_output (the gold strings). A record holds no text, so the provider is asked
-    again, and the file holds document text: keep it out of git. Mode 600."""
+def _in_git_tree(path: Path) -> bool:
+    return any((p / ".git").exists() for p in path.resolve().parents)
+
+
+def deepeval(
+    target: Target, out: Path, record: RunRecord | None = None, *, force: bool = False
+) -> Path:
+    """A JSON array (what DeepEval's add_test_cases_from_json_file reads), one object per
+    question: input, actual_output and retrieval_context (the evidence texts), expected_output
+    (the gold strings). A record holds no text, so the provider is asked again and the file holds
+    document text. So: never inside a git work tree, never over an existing file unless force
+    (which unlinks it first), created new with mode 600 and no symlink followed. A question the
+    provider did not answer with 200 is left out."""
+    if _in_git_tree(out):
+        raise RecordError("refusing to write document text inside a git work tree")
+    if os.path.lexists(out):
+        if not force:
+            raise RecordError("the output file exists: use --force to replace it")
+        out.unlink()
     wanted = {c.id.removeprefix("Q-") for c in record.cases} if record else None
     clients, rows = Clients(target), []
     for q in load_jsonl("quality/questions.jsonl"):
         if wanted is not None and q["id"] not in wanted:
             continue
-        reply = clients.read.request("POST", "/v1/ground", json.dumps(
-            {"query": q["question"], "labels": LABELS, "deadline_ms": 5000}).encode())  # fmt: skip
-        items = reply.obj().get("evidence") if reply.status == 200 else None
-        texts = [e["text"] for e in items or [] if isinstance(e, dict) and "text" in e]
+        body = {"query": q["question"], "labels": LABELS, "deadline_ms": 5000}
+        reply = clients.read.request("POST", "/v1/ground", json.dumps(body).encode())
+        if reply.status != 200:
+            continue
+        items = reply.obj().get("evidence")
+        items = items if isinstance(items, list) else []
+        texts = [e["text"] for e in items if isinstance(e, dict) and isinstance(e.get("text"), str)]
         rows.append(
             {
                 "id": q["id"],
@@ -124,7 +163,7 @@ def deepeval(target: Target, out: Path, record: RunRecord | None = None) -> Path
     if not rows:
         raise RecordError("no question to export")
     out.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    with os.fdopen(os.open(out, flags, 0o600), "w", encoding="utf-8") as fh:
+        json.dump(rows, fh, ensure_ascii=False)
     return out

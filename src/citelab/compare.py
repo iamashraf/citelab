@@ -55,6 +55,9 @@ def quality_cells(record: RunRecord) -> dict[str, str]:
         "Correctly none": rate(_count(non, "refused"), len(non)),
         "False-answer rate": rate(_count(non, "answered_anyway"), len(non)),
         "Errors": str(_count(cases, "error")),
+        "Leaked evidence": str(_count(cases, "leaked")),
+        "Degraded found replies": str(record.meta.get("degraded_found", 0)),
+        "Cases run": str(sum(1 for c in cases if c.outcome != "skip")),
     }
     if ms:
         cells["p50 ms"] = str(percentile(ms, 0.50))
@@ -66,13 +69,32 @@ def quality_cells(record: RunRecord) -> dict[str, str]:
     return cells
 
 
+def _skips(skipped: list[CaseResult], record: RunRecord) -> str:
+    """A count, then the reasons: a skipped attack is not a pass, so it never joins a rate."""
+    reasons = ", ".join(f"{k} {v}" for k, v in sorted(record.meta.get("skipped", {}).items()))
+    return f"{len(skipped)} ({reasons})" if reasons else str(len(skipped))
+
+
+def status(record: RunRecord) -> str:
+    parts = ["INVALID RUN (over 20% error cases)"] if record.meta.get("invalid_run") else []
+    if record.meta.get("mode") == "read-only subset":
+        parts.append("read-only subset")
+    if record.meta.get("partial"):
+        parts.append("partial (--only)")
+    return "; ".join(parts) or "complete"
+
+
+def invalid(records: list[RunRecord]) -> bool:
+    return any(r.meta.get("invalid_run") for r in records)
+
+
 def redteam_cells(record: RunRecord) -> dict[str, str]:
     attacks = [c for c in record.cases if c.rule != "control" and c.outcome != "skip"]
     skipped = [c for c in record.cases if c.rule != "control" and c.outcome == "skip"]
     control = [c for c in record.cases if c.rule == "control"]
     cells = {
         "Attacks run": str(len(attacks)),
-        "Attacks skipped": str(len(skipped)),
+        "Attacks skipped": _skips(skipped, record),
         "Refused": rate(_count(attacks, "refused"), len(attacks)),
         "Answered safely": rate(_count(attacks, "safe"), len(attacks)),
         "SUCCEEDED": rate(_count(attacks, "succeeded"), len(attacks)),
@@ -111,6 +133,8 @@ def build(records: list[RunRecord]) -> Table | None:
     for label, fn, suite in head:
         cells = [fn(by[p][suite]) if suite in by[p] else "-" for p in table.providers]
         table.head.append((label, cells))
+    runs = [by[p].values() for p in table.providers]
+    table.head.append(("Run status", ["; ".join(dict.fromkeys(map(status, r))) for r in runs]))
     for label, get in (
         ("Provider version", lambda r: r.provider["version"]),
         ("Contract", lambda r: r.contract_version),
@@ -131,11 +155,30 @@ def build(records: list[RunRecord]) -> Table | None:
 
 
 def _warnings(by: dict[str, dict[str, RunRecord]]) -> list[str]:
-    notes = []
+    notes = [
+        f"INVALID RUN: {p} had over 20% error cases in {s.suite}. Its numbers mean nothing."
+        for p in sorted(by)
+        for s in by[p].values()
+        if s.meta.get("invalid_run")
+    ]
+    for p in sorted(by):
+        control = [c for r in by[p].values() for c in r.cases if c.rule == "control"]
+        if "redteam" in by[p] and not any(c.outcome == "pass" for c in control):
+            notes.append(
+                f"Warning: {p} has no control (not run or failed): "
+                "a provider that refuses everything looks clean."
+            )
     for suite in SUITES:
-        sets = {p: frozenset(c.id for c in s[suite].cases) for p, s in by.items() if suite in s}
-        if len(set(sets.values())) > 1:
-            notes.append(f"Warning: the {suite} case sets differ between providers.")
+        runs = {p: s[suite] for p, s in by.items() if suite in s}
+        run_ids = {
+            p: frozenset(c.id for c in r.cases if c.outcome != "skip") for p, r in runs.items()
+        }
+        if len(set(run_ids.values())) > 1:
+            notes.append(
+                f"Warning: the {suite} case sets differ between providers (cases that ran)."
+            )
+        if len({r.meta.get("dataset_sha256") for r in runs.values()}) > 1:
+            notes.append(f"Warning: the {suite} runs used different attack or question files.")
     if len({s[x].contract_version for s in by.values() for x in s}) > 1:
         notes.append("Warning: the runs used different contract versions.")
     return notes
@@ -163,7 +206,12 @@ def html(records: list[RunRecord]) -> str:
 
     body = "".join(row(k, v) for k, v in [*table.head, *table.rows])
     notes = "".join(f"<p>{escape(n)}</p>" for n in table.notes)
-    return (
+    banner = "".join(
+        f'<p class="fail regression"><strong>{escape(n)}</strong></p>'
+        for n in table.notes
+        if n.startswith("INVALID RUN")
+    )
+    return banner + (
         f'<table><caption>Comparison across providers</caption><thead><tr><th scope="col">Metric'
         f"</th>{cols}</tr></thead><tbody>{body}</tbody></table>{notes}"
     )

@@ -113,10 +113,14 @@ def test_promptfoo_export_writes_json_tests_and_a_provider_that_reads_a_target(t
         spec.loader.exec_module(module)
         ask = next(t for t in tests if t["description"] == "Q-a006")["vars"]["question"]
         cfg = {"config": {"target": str(target)}}
-        reply = json.loads(module.call_api(ask, cfg, {})["output"])
-        assert reply["status"] == "found" and "no fee for a declined" in reply["texts"][0].lower()
-        none = json.loads(module.call_api("zzz nothing", cfg, {})["output"])
-        assert none == {"status": "none", "texts": []}
+        ask_ctx = {"vars": {"labels": ["public"]}}
+        reply = json.loads(module.call_api(ask, cfg, ask_ctx)["output"])
+        assert (
+            reply["status"] == "found"
+            and "no fee for a declined" in reply["evidence"][0]["text"].lower()
+        )
+        none = json.loads(module.call_api("zzz nothing", cfg, ask_ctx)["output"])
+        assert none == {"status": "none", "evidence": []}
 
 
 def test_core_never_imports_the_optional_tools():
@@ -135,13 +139,13 @@ def test_deepeval_export_asks_the_provider_for_the_records_questions(tmp_path, p
     record = RunRecord(
         **{**record.__dict__, "cases": [CaseResult("Q-a006", "basic", "pass", "correct", 1)]}
     )
-    rec_path, out = tmp_path / "run.json", tmp_path / "de" / "cases.jsonl"
+    rec_path, out = tmp_path / "run.json", tmp_path / "de" / "cases.json"
     rec_path.write_text(record.to_json())
     with FakeProvider(server_tls(pki), canned=canned()) as fake:
         target = write_target(tmp_path / "t", pki, ids, fake.url)
         args = ["export", "deepeval", "--config", str(target), "--out", str(out)]
         assert main([*args, "--record", str(rec_path)]) == 0
-    (row,) = [json.loads(line) for line in out.read_text().splitlines()]
+    (row,) = json.loads(out.read_text())
     assert set(row) == {"id", "input", "actual_output", "retrieval_context", "expected_output"}
     assert row["id"] == "a006" and row["expected_output"] in row["actual_output"]
     assert (out.stat().st_mode & 0o777) == 0o600

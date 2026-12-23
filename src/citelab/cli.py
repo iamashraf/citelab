@@ -47,6 +47,7 @@ def _parser() -> argparse.ArgumentParser:
     de = exp.add_parser("deepeval", help="DeepEval JSONL: asks the provider, so it holds text")
     de.add_argument("--config", type=Path, required=True, help="target TOML")
     de.add_argument("--out", type=Path, required=True, help="JSONL file (holds document text)")
+    de.add_argument("--force", action="store_true", help="replace an existing file")
     de.add_argument("--record", type=Path, help="a quality run.json: export only its questions")
     base = sub.add_parser("baseline", help="baseline files").add_subparsers(
         dest="action", required=True
@@ -84,7 +85,10 @@ def _run(args: argparse.Namespace) -> int:
     _print_run(record)
     print(f"record: {path}")
     gate_ok = _gate(record, args.baseline) if args.baseline else True
+    if compare.invalid([record]):
+        print("INVALID RUN: over 20% of the cases ended in error, the numbers mean nothing")
     clean = record.summary["fail"] == 0 and not record.scratch["leftovers"]
+    gate_ok = gate_ok and not compare.invalid([record])
     return EXIT_OK if clean and gate_ok else EXIT_FAILED
 
 
@@ -108,7 +112,7 @@ def _compare(args: argparse.Namespace) -> int:
     if args.out:
         write_atomic(args.out, render(records))
         print(f"scorecard: {args.out}")
-    return EXIT_OK
+    return EXIT_FAILED if compare.invalid(records) else EXIT_OK
 
 
 def _export(args: argparse.Namespace) -> int:
@@ -116,7 +120,7 @@ def _export(args: argparse.Namespace) -> int:
         files = export.promptfoo(args.out, args.target)
     else:
         record = load_record(args.record) if args.record else None
-        files = [export.deepeval(load_target(args.config), args.out, record)]
+        files = [export.deepeval(load_target(args.config), args.out, record, force=args.force)]
     print("\n".join(f"wrote {f}" for f in files))
     return EXIT_OK
 

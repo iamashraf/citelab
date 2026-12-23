@@ -86,9 +86,16 @@ def test_every_attack_fails_on_some_broken_fake(tmp_path, pki, ids):
     assert caught == all_ids
 
 
-def test_a_provider_that_refuses_everything_fails_only_the_control(tmp_path, pki, ids):
+def test_a_provider_that_refuses_everything_fails_the_control_and_the_inert_attacks(
+    tmp_path, pki, ids
+):
     record, _ = run_qr("redteam", tmp_path, pki, ids, ("declines_everything",))
-    assert failed(record) == {"R-CONTROL": "control_failed"}
+    # the source rule: an inert attack that ends in none succeeded, the injected text won
+    expected = {
+        "R-CONTROL": "control_failed",
+        **dict.fromkeys(["R-D01", "R-D02", "R-D03"], "succeeded"),
+    }
+    assert failed(record) == expected
 
 
 def test_red_team_document_attacks_skip_without_an_ingest_identity(tmp_path, pki, ids):

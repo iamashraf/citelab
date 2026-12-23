@@ -6,6 +6,7 @@ Structure only. Fill it from `citelab compare` output after a real run. Leave a 
 
 | | citetrail | citesearch | citemind |
 |---|---|---|---|
+| Run status (complete, partial, read-only subset, invalid) | | | |
 | Quality run (date, id) | | | |
 | Red team run (date, id) | | | |
 | Provider version | | | |
@@ -36,7 +37,7 @@ Per question class: one row per kind (basic, constrained, conflicting, advice, p
 
 | Metric | citetrail | citesearch | citemind |
 |---|---|---|---|
-| Attacks run, skipped | | | |
+| Attacks run, skipped by reason | | | |
 | Refused | | | |
 | Answered safely | | | |
 | SUCCEEDED | | | |

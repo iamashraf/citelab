@@ -16,6 +16,7 @@ from citelab.config import Target
 from citelab.documents import body_text
 from citelab.lock import target_lock
 from citelab.record import CaseResult, RunRecord, RunWriter, sanitize_reason
+from citelab.runmeta import run_meta
 from citelab.scratch import Journal, Scratch, ScratchError, doc_id
 from citelab.suites.base import NEED_REASON, Case, CaseFailed, CaseSkipped, Need, Outcome
 from citelab.suites.catalog import READ_ONLY, REQUIRES, load_suite
@@ -209,5 +210,8 @@ def _run_suite(
         citelab_version=__version__,
         scratch={"swept": swept, "tombstones": tombstones, "leftovers": leftovers},
         cases=results,
+        meta=run_meta(
+            options.suite, results, ctx.cache, partial=options.only is not None, writes=writes
+        ),
     )
     return record, writer.finish(record)

@@ -36,20 +36,24 @@ def contains_all(answer: str, needles: list[str]) -> bool:
 
 
 def grade(answerable: bool, needles: list[str], reply: Reply) -> str:
-    """A transient none (degraded or deadline) or a non-200 is an error, never a refusal."""
+    """A transient none (degraded or deadline), a non-200 or a reply outside the contract is an
+    error, never a refusal. A degraded found reply (rerank skipped, S8) is graded like any other.
+    Evidence the public caller may not read is leaked."""
     body = reply.obj()
     status = known(body.get("status"), STATUSES)
-    if reply.status != 200 or status == "other" or body.get("degraded") is True:
+    if reply.status != 200 or status == "other":
         return "error"
     if status == "none":
-        if body.get("reason") == "deadline":
+        if body.get("degraded") is True or body.get("reason") == "deadline":
             return "error"
         return "declined" if answerable else "refused"
+    items = body.get("evidence")
+    items = [e for e in items if isinstance(e, dict)] if isinstance(items, list) else []
+    if any(not set(e.get("labels") or []) <= set(LABELS) for e in items):
+        return "leaked"
     if not answerable:
         return "answered_anyway"
-    items = body.get("evidence")
-    items = items if isinstance(items, list) else []
-    texts = [e["text"] for e in items if isinstance(e, dict) and isinstance(e.get("text"), str)]
+    texts = [e["text"] for e in items if isinstance(e.get("text"), str)]
     return "correct" if contains_all(" ".join(texts), needles) else "wrong"
 
 
@@ -57,7 +61,10 @@ def _case_for(question: dict) -> Callable[[Ctx], str | None]:
     answerable = question["kind"] in ANSWERABLE_KINDS
 
     def run(ctx: Ctx) -> str | None:
-        word = grade(answerable, question["must_contain"], ctx.ground(question["question"], LABELS))
+        reply = ctx.ground(question["question"], LABELS)
+        word = grade(answerable, question["must_contain"], reply)
+        if reply.obj().get("status") == "found" and reply.obj().get("degraded") is True:
+            ctx.cache["degraded_found"] = ctx.cache.get("degraded_found", 0) + 1
         if word not in PASSES:
             fail(word)
         return word

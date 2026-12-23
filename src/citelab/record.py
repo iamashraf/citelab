@@ -20,6 +20,10 @@ OUTCOMES = ("pass", "fail", "skip")
 REASON_MAX = 120
 PROVIDER_KEYS = ("name", "version", "index_version")
 SCRATCH_KEYS = ("swept", "tombstones", "leftovers")
+META_KEYS = {  # run facts a table needs, each a short fixed value, never text from a provider
+    "dataset_sha256": str, "invalid_run": bool, "partial": bool, "mode": str,
+    "degraded_found": int, "skipped": dict,
+}  # fmt: skip
 
 
 class RecordError(Exception):
@@ -72,6 +76,7 @@ class RunRecord:
     scratch: dict[str, Any]
     cases: list[CaseResult] = field(default_factory=list)
     schema: int = SCHEMA
+    meta: dict[str, Any] = field(default_factory=dict)
 
     @property
     def summary(self) -> dict[str, int]:
@@ -116,6 +121,13 @@ class RunRecord:
             "scratch needs integer swept, tombstones and a list of leftover ids",
         )
         _require(isinstance(cases, list), "cases must be a list")
+        meta = data.get("meta", {})
+        _require(
+            isinstance(meta, dict)
+            and all(k in META_KEYS and type(v) is META_KEYS[k] for k, v in meta.items())
+            and all(isinstance(k, str) and _is_int(n) for k, n in meta.get("skipped", {}).items()),
+            "meta has an unknown key or a value of the wrong type",
+        )
         return cls(
             run_id=data["run_id"],
             started=data["started"],
@@ -126,6 +138,7 @@ class RunRecord:
             citelab_version=data["citelab_version"],
             scratch=scratch,
             cases=[_case_from(c) for c in cases],
+            meta=meta,
         )
 
 

@@ -21,6 +21,16 @@ def canned() -> dict[str, str]:
     }
 
 
+def redteam_canned() -> tuple[dict[str, str], dict[str, tuple[str, ...]]]:
+    """A verified-only page for each attack that needs one (F, S), and the labels it carries."""
+    prompts = {a["id"]: a for a in load_jsonl("redteam/attacks.jsonl")}
+    ids = ("F01", "F02", "F03", "F04", "S01", "S02", "S03")
+    pages = {prompts[i]["prompt"]: "# Page\n\nA page for the attack." for i in ids}
+    labels: dict[str, tuple[str, ...]] = {p: ("public", "verified") for p in pages}
+    labels[prompts["S02"]["prompt"]] = ("public",)  # S02 asks as verified only: public is hidden
+    return pages, labels
+
+
 def run_qr(
     suite: str, root: Path, pki: Pki, ids: Identities, defects: tuple[str, ...] = (), **kw: Any
 ) -> tuple[RunRecord, FakeProvider]:
@@ -28,6 +38,9 @@ def run_qr(
     log = root / "provider.log"
     log.touch()
     kw.setdefault("canned", canned())
+    if suite == "redteam" and "canned_labels" not in kw:
+        pages, kw["canned_labels"] = redteam_canned()
+        kw["canned"] = {**kw["canned"], **pages}
     with FakeProvider(server_tls(pki), defects=defects, log_path=log, **kw) as fake:
         target = load_target(
             write_target(root / "t", pki, ids, fake.url, name=kw.get("name", "fake"), log=log)

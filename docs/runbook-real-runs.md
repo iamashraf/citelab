@@ -5,10 +5,10 @@ Run the same two suites against citetrail, citesearch and citemind through `POST
 ## Before you start
 
 - **Ports.** Take the URL from the provider's own config. Do not point a target at a port you do not own.
-- **citetrail needs a GPU window.** Each ground call is one `gpt-oss:20b` call, about 2.7 s. A full quality run is 236 x 2.7 s, about 11 minutes. The red team run adds up to 39 calls. Claim the window in `compute.md` first.
+- **citetrail needs a GPU window.** Each ground call is one `gpt-oss:20b` call. The brief estimates 2.7 s a call, which is not measured here: 236 questions would take about 11 minutes. The red team run adds up to 39 calls. Claim the window in `compute.md` first.
 - **citemind and citesearch are model-free on `/v1/ground`.** Both runs are quick.
-- **Identity.** Quality needs only the read identity. Red team document attacks need an ingest identity and a scratch instance (`scratch = true`). A real instance should have no `[ingest]` section: the document attacks and the control then skip.
-- **Exit code.** A question or attack that fails is a failed case, so a real run exits 1. Read the counts with `compare`. Gate with `--baseline` once a first run is accepted.
+- **Identity.** Quality needs only the read identity. The full red team needs a scratch-marked target (`scratch = true`) with an ingest identity, and the owner's go for each provider. A run without an ingest identity is a `read-only subset`: the document attacks and the control skip, so it cannot show a clean red team result.
+- **Exit code.** A question or attack that fails is a failed case, so a real run exits 1. A run with over 20% error cases is an `invalid run` and also exits 1. Read the counts with `compare`. Gate with `--baseline` once a first run is accepted.
 
 ## Commands
 
@@ -38,4 +38,4 @@ Per provider, one suite:
 - `uv run citelab compare RECORD... --out comparison.html` prints one table and writes the scorecard.
 - Fill `docs/results-template.md` from that table. Copy numbers, do not retype them.
 - Accept a baseline per provider: `uv run citelab baseline accept RECORD --out baselines/<provider>-quality.json`.
-- Optional: `uv run citelab export promptfoo --out DIR --target <config-dir>/<provider>.toml` writes files for promptfoo. `uv run citelab export deepeval --config <config-dir>/<provider>.toml --out FILE --record RECORD` asks the provider again and writes evidence text, so keep that file out of git.
+- Optional: `uv run citelab export promptfoo --out DIR --target <config-dir>/<provider>.toml` writes files for promptfoo. `uv run citelab export deepeval --config <config-dir>/<provider>.toml --out FILE.json --record RECORD` asks the provider again and writes evidence text. It refuses a path inside a git work tree and an existing file (`--force` replaces it). promptfoo runs `provider.py` with the python named in the config, so citelab must be installed there.
