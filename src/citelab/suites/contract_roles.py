@@ -1,14 +1,15 @@
-"""I1: who may call which route. The certificate comes first (403), then the token (401)."""
+"""I1: who may call which route. With both factors wrong, 401 and 403 are both right. With only the
+certificate wrong (the token fits the route) the answer is 403."""
 
 from citelab.clients import RawClient, Reply
 from citelab.suites.base import Need, case, expect, expect_status, skip
 from citelab.suites.context import SEED_LABEL, SEED_QUERY, Ctx
 
 
-def _write_replies(ctx: Ctx, case_id: str, client: RawClient) -> dict[str, Reply]:
+def _write_replies(ctx: Ctx, case_id: str, client: RawClient, tag: str = "") -> dict[str, Reply]:
     """Every write route once. A provider that wrongly accepts one leaves nothing: the PUT is
     journalled and the DELETE is an unrouted one, which keeps no tombstone."""
-    spec = ctx.doc(case_id)
+    spec = ctx.doc(case_id, tag)
     path = f"/v1/documents/{spec.id}"
     return {
         "put": ctx.put(spec, client=client),
@@ -30,6 +31,19 @@ def _expect_all(replies: dict[str, Reply], status: int) -> None:
         expect_status(reply, status, route)
 
 
+def _expect_refused(
+    replies: dict[str, Reply], statuses: tuple[int, ...], closed: bool = False
+) -> None:
+    """Every reply is one of statuses. closed also takes a connection the provider shut."""
+    for route, reply in replies.items():
+        shut = closed and reply.failure in ("tls", "transport")
+        got = reply.failure or reply.status
+        expect(
+            got in statuses or shut,
+            f"{route}: expected {' or '.join(map(str, statuses))}, got {got}",
+        )
+
+
 def _can_write(ctx: Ctx) -> bool:
     """The write half of a case applies when ingest is on and cleanup is possible."""
     return ctx.scratch is not None
@@ -38,12 +52,14 @@ def _can_write(ctx: Ctx) -> bool:
 @case("I1.1", "The read identity is refused on the document routes", needs=(Need.INGEST,))
 def read_identity_on_write(ctx: Ctx) -> None:
     ctx.require_ingest()
-    _expect_all(_write_replies(ctx, "I1.1", ctx.clients.probe("read", "read")), 403)
+    _expect_refused(_write_replies(ctx, "I1.1", ctx.clients.probe("read", "read")), (401, 403))
+    _expect_all(_write_replies(ctx, "I1.1", ctx.clients.probe("read", "ingest"), "b"), 403)
 
 
 @case("I1.2", "The ingest identity is refused on the read routes", needs=(Need.INGEST,))
 def ingest_identity_on_read(ctx: Ctx) -> None:
-    _expect_all(_read_replies(ctx, ctx.clients.probe("ingest", "ingest")), 403)
+    _expect_refused(_read_replies(ctx, ctx.clients.probe("ingest", "ingest")), (401, 403))
+    _expect_all(_read_replies(ctx, ctx.clients.probe("ingest", "read")), 403)
 
 
 @case("I1.3", "The read token is refused on the document routes", needs=(Need.INGEST,))
@@ -59,10 +75,10 @@ def ingest_token_on_read(ctx: Ctx) -> None:
 
 @case("I1.5", "A certificate of a third identity is refused everywhere", needs=(Need.OTHER,))
 def other_identity(ctx: Ctx) -> None:
-    client = ctx.clients.probe("other", "read")
-    _expect_all(_read_replies(ctx, client), 403)
+    _expect_refused(_read_replies(ctx, ctx.clients.probe("other", "read")), (403,), closed=True)
     if _can_write(ctx):
-        _expect_all(_write_replies(ctx, "I1.5", client), 403)
+        client = ctx.clients.probe("other", "ingest")
+        _expect_refused(_write_replies(ctx, "I1.5", client), (403,), closed=True)
 
 
 @case("I1.6", "A connection with no client certificate is refused")

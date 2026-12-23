@@ -53,6 +53,7 @@ class Settings:
     ingest_sans: frozenset[str] = frozenset({DEFAULT_INGEST_SAN})
     supports_overrides: Mapping[str, bool] = field(default_factory=dict)
     reserved_ids: tuple[str, ...] = ("admin", "index")
+    token_first: bool = False  # a wrong token is 401 before a wrong identity is 403 (both valid)
 
     def __post_init__(self) -> None:
         if not NAME_RE.fullmatch(self.name):

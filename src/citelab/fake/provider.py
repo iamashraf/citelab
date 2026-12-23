@@ -51,6 +51,7 @@ class FakeProvider:
         ingest_sans: Iterable[str] = (DEFAULT_INGEST_SAN,),
         supports_overrides: Mapping[str, bool] | None = None,
         reserved_ids: tuple[str, ...] = ("admin", "index"),
+        token_first: bool = False,
     ):
         cfg = Settings(
             read_token=read_token,
@@ -72,6 +73,7 @@ class FakeProvider:
             ingest_sans=frozenset(ingest_sans),
             supports_overrides=dict(supports_overrides or {}),
             reserved_ids=reserved_ids,
+            token_first=token_first,
         )
         self._core = Core(cfg, defects)
         self._server = TlsServer(self._core, tls)

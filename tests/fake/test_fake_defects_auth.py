@@ -50,3 +50,10 @@ def test_defect(make_env, tmp_path, name):
 def test_a_wrong_token_is_still_refused_under_no_token_ok(make_env):
     e = make_env(defects=["no_token_ok"])
     assert e.read.get("/v1/capabilities", token="wrong").status == 401
+
+
+def test_token_first_makes_both_wrong_a_401_and_only_a_wrong_certificate_a_403(make_env):
+    for token_first, both_wrong in ((False, 403), (True, 401)):
+        e = make_env(token_first=token_first)
+        assert e.read.get("/v1/documents", token=READ_TOKEN).status == both_wrong
+        assert e.read.get("/v1/documents", token=INGEST_TOKEN).status == 403
