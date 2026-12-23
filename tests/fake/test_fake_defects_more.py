@@ -1,5 +1,8 @@
 """One case per label, async, listing and log defect (I6 to I8)."""
 
+import time
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from fake.fake_cases import Case, check, seed
@@ -34,6 +37,14 @@ def _state_filter(e):
 def _since_ignored(e):
     seed(e)
     return len(_list(e, "?updated_since=2999-01-01T00:00:00Z").json["documents"])
+
+
+def _since_before_write(e):
+    if datetime.now(UTC).microsecond < 100_000:
+        time.sleep(0.1)
+    since = (datetime.now(UTC) - timedelta(milliseconds=50)).isoformat().replace("+00:00", "Z")
+    seed(e)
+    return len(_list(e, "?updated_since=" + since).json["documents"])
 
 
 def _sorted(e):
@@ -78,6 +89,7 @@ CASES = {
         lambda e: _list(e, "?updated_since=2000-01-01T00:00:00").status, 422, 200
     ),
     "updated_since_ignored": Case(_since_ignored, 0, 1),
+    "updated_since_stamp_floored": Case(_since_before_write, 1, 0),
     "list_unsorted": Case(_sorted, True, False),
     "cursor_repeats": Case(_page_two_repeats, False, True),
     "log_leaks_text": Case(_log_has_title, False, True),

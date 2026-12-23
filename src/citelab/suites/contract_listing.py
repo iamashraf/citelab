@@ -78,6 +78,17 @@ def updated_since_future(ctx: Ctx) -> None:
     expect(_records(ctx, updated_since=later) == [], "future_listing_not_empty")
 
 
+@case("I8.7", "updated_since 50 ms before a write lists the record", needs=(Need.INGEST,))
+def updated_since_just_before(ctx: Ctx) -> None:
+    ctx.require_ingest()
+    if datetime.now(UTC).microsecond < 100_000:
+        time.sleep(0.1)  # a stamp floored to the second must lie before the filter
+    since = (datetime.now(UTC) - timedelta(milliseconds=50)).isoformat().replace("+00:00", "Z")
+    spec = ctx.doc("I8.7")
+    store(ctx, spec)
+    expect(spec.id in _ids(_records(ctx, updated_since=since)), "record_before_filter_missing")
+
+
 @case("I8.5", "Following next visits every record once in id order", needs=(Need.INGEST,))
 def cursor_walk(ctx: Ctx) -> None:
     ctx.require_ingest()

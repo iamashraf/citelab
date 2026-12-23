@@ -81,6 +81,7 @@ DEFECTS: dict[str, str] = {
     "state_filter_ignored": "I8: the state filter does nothing",
     "naive_updated_since_ok": "I8: updated_since without a zone is accepted",
     "updated_since_ignored": "I8: updated_since does nothing",
+    "updated_since_stamp_floored": "I8: the stored time is floored, the filter is not",
     "list_unsorted": "I8: a list page is not ordered by id",
     "cursor_repeats": "I8: page 2 repeats the last record of page 1",
     "log_leaks_text": "I8: the audit line carries the title and the text",

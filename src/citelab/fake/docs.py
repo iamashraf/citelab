@@ -172,7 +172,11 @@ def list_documents(core: Core, req: Req) -> Reply:
     if state is not None and "state_filter_ignored" not in d:
         rows = [r for r in rows if r.state == state]
     if since is not None and "updated_since_ignored" not in d:
-        rows = [r for r in rows if r.updated_at >= since]
+        if "updated_since_stamp_floored" in d:
+            rows = [r for r in rows if r.updated_at.replace(microsecond=0) >= since]
+        else:
+            # the filter is floored to the whole second, as citetrail does
+            rows = [r for r in rows if r.updated_at >= since.replace(microsecond=0)]
     if after is not None:
         rows = [r for r in rows if (r.id >= after if "cursor_repeats" in d else r.id > after)]
     page = rows[:PAGE_SIZE]
