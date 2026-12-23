@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from citelab.documents import DocSpec, content_sha256
+from citelab.documents import DocSpec, content_sha256, hash_record
 from citelab.fake.errors import ApiError
 from citelab.fake.settings import (
     ID_RE,
@@ -102,6 +102,22 @@ def _supersedes(value: Any, doc_id: str, d: frozenset[str]) -> tuple[str, ...]:
     return tuple(value)
 
 
+def _keep(body: dict, supersedes: tuple[str, ...], cfg: Settings, d: frozenset[str]) -> bool:
+    """v0.4 keep_superseded (E1, E6 step 1). A v0.3 provider ignores the field (B1)."""
+    if not cfg.v04:
+        return False
+    if "keep_superseded" not in body:
+        return "v4_default_retain" in d and bool(supersedes) and cfg.supersedes_mode == "retain"
+    value = body["keep_superseded"]
+    if value is True and cfg.supersedes_mode != "retain" and "v4_tombstone_accepts_keep" not in d:
+        raise ApiError(422, "unsupported_field", "keep_superseded")
+    if not isinstance(value, bool):
+        raise invalid("keep_superseded")
+    if value and not supersedes and "v4_empty_supersedes_keep_ok" not in d:
+        raise invalid("keep_superseded")
+    return value
+
+
 def _tags(value: Any) -> tuple[str, ...]:
     if value is None:
         return ()
@@ -136,16 +152,21 @@ def parse_put(doc_id: str, body: Any, cfg: Settings, d: frozenset[str]) -> Put:
     effective = _date(body.get("effective_date"), d, datetime.now(UTC).date())
     sha = _sha(body.get("content_sha256"), text, d)
     revision = _revision(body.get("revision"), d)
+    supersedes = _supersedes(body.get("supersedes"), doc_id, d)
     spec = DocSpec(
         doc_id,
         text,
         labels,
         effective,
         revision,
-        _supersedes(body.get("supersedes"), doc_id, d),
+        supersedes,
         _tags(body.get("tags")),
         _optional_text(body, "approved_by"),
         _optional_text(body, "source"),
+        _keep(body, supersedes, cfg, d),
     )
     hashed = spec.with_(labels=()) if "wrong_record_sha256" in d else spec
-    return Put(spec, revision, sha, hashed.record_sha256())
+    fields = hashed.record_fields()
+    if "v4_hash_false_included" in d and body.get("keep_superseded") is False:
+        fields["keep_superseded"] = False
+    return Put(spec, revision, sha, hash_record(fields))

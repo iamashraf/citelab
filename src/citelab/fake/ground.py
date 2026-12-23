@@ -1,9 +1,11 @@
 """POST /v1/ground: validate, queue, search, answer."""
 
 import hashlib
+import re
 import secrets
 import time
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from typing import Any
 
 from citelab.fake.core import Core
@@ -11,6 +13,7 @@ from citelab.fake.errors import ApiError
 from citelab.fake.logs import trace_id
 from citelab.fake.search import Hit, search
 from citelab.fake.validate import invalid
+from citelab.fake.views import select
 from citelab.fake.wire import Reply, Req
 
 BODY_LIMIT = 64 * 1024
@@ -19,6 +22,8 @@ FIELDS |= {"want_draft"}
 NARROWING = ("as_of", "include_superseded", "tags")
 LATE_BY_S = 0.4
 LATE_MAX_DEADLINE_MS = 1000  # a long deadline would only slow every other call
+LOW_CONFIDENCE_BELOW = 4  # v0.4 S12: fewer shared words than this is a low confidence answer
+DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 @dataclass(frozen=True)
@@ -27,6 +32,8 @@ class Ask:
     labels: list[str]
     deadline_ms: int
     max_items: int | None
+    as_of: str | None = None
+    include: bool = False
 
 
 def _positive(body: dict[str, Any], key: str) -> int:
@@ -59,7 +66,51 @@ def parse(body: Any, core: Core) -> Ask:
     for key in NARROWING:
         if key in body and not flags[key] and not (key == "as_of" and "narrowing_ignored" in d):
             raise ApiError(422, "unsupported_field", key)
-    return Ask(query, labels, deadline, max_items)
+    return Ask(query, labels, deadline, max_items, *_editions(body, core))
+
+
+def _editions(body: dict[str, Any], core: Core) -> tuple[str | None, bool]:
+    """v0.4 E9, E11: as_of is a date string and include_superseded a boolean. null is not absent."""
+    if not core.cfg.v04:
+        return None, False
+    as_of, include = body.get("as_of"), body.get("include_superseded")
+    if "v4_null_as_absent" not in core.defects:
+        for key in FIELDS:
+            if key in body and body[key] is None:
+                raise invalid(key)
+    if as_of is not None:
+        try:
+            if not isinstance(as_of, str) or not DATE_RE.fullmatch(as_of):
+                raise ValueError
+            date.fromisoformat(as_of)
+        except ValueError:
+            raise invalid("as_of") from None
+    if include is not None and not isinstance(include, bool):
+        raise invalid("include_superseded")
+    return as_of, include is True
+
+
+def _confidence(core: Core, body: dict[str, Any], hits: list[Hit]) -> None:
+    """S12: a score gated provider sends low_confidence as a boolean on every found reply."""
+    d = core.defects
+    if core.cfg.score_gated and "v4_gated_omits_low_confidence" not in d:
+        body["low_confidence"] = max(h.score for h in hits) < LOW_CONFIDENCE_BELOW
+    elif not core.cfg.score_gated and "v4_ungated_low_confidence_string" in d:
+        body["low_confidence"] = "false"
+
+
+def _shed(core: Core) -> ApiError:
+    """S2 (v0.3: 429) or S11 (v0.4: 503 overloaded with Retry-After in whole seconds)."""
+    d = core.defects
+    retry = {} if "shed_without_retry_after" in d else {"Retry-After": "1"}
+    if core.cfg.v04:
+        core.shed()
+        if "v4_shed_retry_date" in d:
+            retry = {"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}
+        return ApiError(
+            503, "unavailable" if "v4_shed_plain_503" in d else "overloaded", headers=retry
+        )
+    return ApiError(500 if "shed_as_500" in d else 429, "overloaded", headers=retry)
 
 
 def _title(text: str) -> str:
@@ -76,17 +127,22 @@ def _evidence(core: Core, hit: Hit) -> dict[str, Any]:
         ident += f"#{secrets.token_hex(3)}"
     # a plain utf-8 hash: the contract's NFKC and whitespace normalisation is not applied here
     digest = hashlib.sha256(rec.text.encode("utf-8", "surrogatepass")).hexdigest()
-    return {
+    out = {
         "id": ident,
         "text": rec.text,
         "document_id": rec.id,
         "title": _title(rec.text),
         "labels": list(rec.labels),
         "effective_date": rec.effective_date,
-        "superseded_by": None,
+        "superseded_by": rec.superseded_by,
         "sha256": "0" * 64 if "sha_mismatch_evidence" in d else digest,
         "score": float(hit.score),
     }
+    if core.cfg.v04:
+        out["valid_until"] = rec.valid_until
+        if "v4_evidence_no_links" in d:
+            out["superseded_by"] = out["valid_until"] = None
+    return out
 
 
 def _answer(core: Core, rid: str, hits: list[Hit] | None, reason: str) -> Reply:
@@ -103,6 +159,8 @@ def _answer(core: Core, rid: str, hits: list[Hit] | None, reason: str) -> Reply:
         # overwrite the last item once there are two, so S2 (max_items) still holds
         copy = dict(body["evidence"][0])
         body["evidence"][-1:] = [copy] if len(body["evidence"]) > 1 else [body["evidence"][0], copy]
+    if hits and cfg.v04:
+        _confidence(core, body, hits)
     if not hits and "none_without_reason" not in d:
         body["reason"] = reason
     if "notes_not_list" in d:
@@ -126,7 +184,11 @@ def _serve(core: Core, req: Req, rid: str, started: float) -> Reply:
         core.stopping.wait(cfg.service_delay_s)
     clamped = ask.max_items or cfg.max_items
     limit = clamped if "max_items_not_clamped" in d else min(clamped, cfg.max_items)
-    hits = search(core.store.searchable(d), ask.query, ask.labels, limit, d)
+    entries = core.store.searchable(d)
+    if cfg.v04:
+        today = datetime.now(UTC).date().isoformat()
+        entries = select(entries, ask.as_of, ask.include, ask.labels, today, d)
+    hits = search(entries, ask.query, ask.labels, limit, d)
     return _answer(core, rid, hits, "not_in_corpus")
 
 
@@ -137,9 +199,7 @@ def handle(core: Core, req: Req) -> Reply:
     status = 500
     try:
         if not core.enter():
-            retry = {} if "shed_without_retry_after" in core.defects else {"Retry-After": "1"}
-            code = 500 if "shed_as_500" in core.defects else 429
-            raise ApiError(code, "overloaded", headers=retry)
+            raise _shed(core)
         try:
             reply = _serve(core, req, rid, started)
         finally:

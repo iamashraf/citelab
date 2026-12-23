@@ -7,6 +7,7 @@ snapshot is a cheap copy.
 import threading
 import time
 from dataclasses import dataclass, replace
+from typing import Any
 
 from citelab.documents import DocSpec
 from citelab.fake.errors import ApiError
@@ -107,7 +108,7 @@ class Store:
             raise ApiError(409, "revision_conflict")
         return same
 
-    def _store(self, put: Put, d: frozenset[str]) -> Record:
+    def _store(self, put: Put, d: frozenset[str], **extra: Any) -> Record:
         spec = put.spec
         pending = self._cfg.ingest_async
         rec = Record(
@@ -121,17 +122,22 @@ class Store:
             effective_date=spec.effective_date,
             content_sha256=put.content_sha256,
             record_sha256=put.record_sha256,
+            keep_superseded=spec.keep_superseded,
+            **extra,
         )
         self._records[spec.id] = rec
         if not pending:
             return self._finalize(rec, d)
         if "async_never_indexed" not in d and not self._closed:
-            timer = threading.Timer(ASYNC_DELAY_S, self._finalize, args=(rec, d))
+            timer = threading.Timer(self._delay(rec), self._finalize, args=(rec, d))
             timer.daemon = True
             self._timers = [t for t in self._timers if t.is_alive()]
             self._timers.append(timer)
             timer.start()
         return rec
+
+    def _delay(self, rec: Record) -> float:
+        return ASYNC_DELAY_S
 
     def _finalize(self, rec: Record, d: frozenset[str]) -> Record:
         """Make rec visible and tombstone what it supersedes: one swap, one index_version."""

@@ -64,6 +64,8 @@ def put(core: Core, req: Req, doc_id: str) -> Reply:
                 core.store.tombstone_all(olds if isinstance(olds, list) else [])
             raise
         seen.update(revision=parsed.revision, sha=parsed.content_sha256)
+        if parsed.spec.keep_superseded:
+            seen["withdrawn"] = _withdrawn_targets(core, parsed.spec.supersedes)
         rec = core.store.put(parsed, d, dry_run=dry and "dry_run_stores" not in d)
         if dry or rec is None:
             status = 200
@@ -89,11 +91,18 @@ def put(core: Core, req: Req, doc_id: str) -> Reply:
             _audit(core, "put", doc_id, seen, status, body if "log_leaks_text" in d else None)
 
 
+def _withdrawn_targets(core: Core, targets: tuple[str, ...]) -> int:
+    held = core.store.snapshot()
+    return sum(1 for t in targets if t in held and not held[t].live)
+
+
 def _audit(core: Core, op: str, doc_id: str, seen: dict, status: int, leak: object) -> None:
     extra = ""
+    if "withdrawn" in seen:  # v0.4 section 10: how many retain targets were already withdrawn
+        extra = f" retain_target_withdrawn={seen['withdrawn']}"
     if isinstance(leak, dict):  # the log_leaks_text defect: title and text on the audit line
         text = str(leak.get("text", ""))
-        extra = f" title={text.split(chr(10), 1)[0]!r} text={text!r}"
+        extra += f" title={text.split(chr(10), 1)[0]!r} text={text!r}"
     core.log.write(
         op, doc_id, seen.get("revision"), seen.get("sha"), core.store.index_version, status, extra
     )
@@ -169,9 +178,12 @@ def list_documents(core: Core, req: Req) -> Reply:
     page = rows[:PAGE_SIZE]
     shown = page[::-1] if "list_unsorted" in d else page
     version = core.store.index_version
-    body: dict[str, object] = {
-        "documents": [r.view(version, with_text="list_has_text" in d) for r in shown]
-    }
+    views = [r.view(version, with_text="list_has_text" in d) for r in shown]
+    if "v4_list_no_links" in d:
+        for view in views:
+            view.pop("superseded_by", None)
+            view.pop("valid_until", None)
+    body: dict[str, object] = {"documents": views}
     if len(rows) > PAGE_SIZE:
         body["next"] = base64.urlsafe_b64encode(page[-1].id.encode()).decode().rstrip("=")
     return Reply(200, body)

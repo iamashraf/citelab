@@ -2,6 +2,8 @@
 
 from collections.abc import Iterable
 
+from citelab.fake.defects_v04 import V04_DEFECTS
+
 DEFECTS: dict[str, str] = {
     # read path
     "unknown_field_rejected": "B1: 422 on any unknown ground field",
@@ -84,9 +86,12 @@ DEFECTS: dict[str, str] = {
 }
 
 
+ALL_DEFECTS: dict[str, str] = {**DEFECTS, **V04_DEFECTS}
+
+
 def check_defects(names: Iterable[str]) -> frozenset[str]:
     chosen = frozenset(names)
-    unknown = sorted(chosen - DEFECTS.keys())
+    unknown = sorted(chosen - ALL_DEFECTS.keys())
     if unknown:
         raise ValueError(f"unknown defect: {', '.join(unknown)}")
     return chosen

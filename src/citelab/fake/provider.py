@@ -52,6 +52,9 @@ class FakeProvider:
         supports_overrides: Mapping[str, bool] | None = None,
         reserved_ids: tuple[str, ...] = ("admin", "index"),
         token_first: bool = False,
+        v04: bool = False,
+        supersedes_mode: str = "retain",
+        score_gated: bool = False,
     ):
         cfg = Settings(
             read_token=read_token,
@@ -74,6 +77,9 @@ class FakeProvider:
             supports_overrides=dict(supports_overrides or {}),
             reserved_ids=reserved_ids,
             token_first=token_first,
+            v04=v04,
+            supersedes_mode=supersedes_mode,
+            score_gated=score_gated,
         )
         self._core = Core(cfg, defects)
         self._server = TlsServer(self._core, tls)

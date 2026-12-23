@@ -34,6 +34,10 @@ class Record:
     applied_index_version: str | None = None
     withdrawn_at: datetime | None = None
     withdrawn_index_version: str | None = None
+    keep_superseded: bool = False  # v0.4: the stored revision was a retain PUT
+    superseded_by: str | None = None
+    valid_until: str | None = None
+    superseded_index_version: str | None = None
 
     @property
     def live(self) -> bool:
@@ -54,6 +58,11 @@ class Record:
         for key in ("effective_date", "content_sha256", "record_sha256", "applied_index_version"):
             if getattr(self, key) is not None:
                 out[key] = getattr(self, key)
+        for key in ("superseded_by", "valid_until", "superseded_index_version"):
+            if getattr(self, key) is not None:
+                out[key] = getattr(self, key)
+        if self.keep_superseded:
+            out["keep_superseded"] = True
         if self.withdrawn_at is not None:
             out["withdrawn_at"] = stamp(self.withdrawn_at)
             out["withdrawn_index_version"] = self.withdrawn_index_version

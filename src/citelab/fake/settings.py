@@ -54,6 +54,9 @@ class Settings:
     supports_overrides: Mapping[str, bool] = field(default_factory=dict)
     reserved_ids: tuple[str, ...] = ("admin", "index")
     token_first: bool = False  # a wrong token is 401 before a wrong identity is 403 (both valid)
+    v04: bool = False  # contract 0.4: retained editions, as_of, load, S11 and S12
+    supersedes_mode: str = "retain"  # "tombstone" is a v0.4 provider without keep_superseded
+    score_gated: bool = False  # v0.4 S12: found replies carry a boolean low_confidence
 
     def __post_init__(self) -> None:
         if not NAME_RE.fullmatch(self.name):
@@ -70,6 +73,8 @@ class Settings:
         ints += [self.max_deadline_ms, self.max_items, self.max_query_chars]
         if min(ints) < 1 or self.service_delay_s < 0:
             raise ValueError("limits must be positive")
+        if self.supersedes_mode not in ("retain", "tombstone"):
+            raise ValueError("supersedes_mode must be retain or tombstone")
         if unknown := sorted(set(self.supports_overrides) - set(SUPPORT_FLAGS)):
             raise ValueError(f"unknown supports flag: {unknown[0]}")
 
@@ -79,5 +84,7 @@ class Settings:
 
     def supports_flags(self) -> dict[str, bool]:
         flags = dict.fromkeys(SUPPORT_FLAGS, False)
+        if self.v04:
+            flags.update(as_of=True, include_superseded=True)
         flags.update(self.supports_overrides)
         return flags

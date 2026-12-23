@@ -5,6 +5,15 @@ from citelab.fake.settings import ID_PATTERN
 from citelab.fake.wire import Reply
 
 
+def _load(core: Core) -> dict[str, object]:
+    """S11 and rev 7: a provider with no admission queue says queue_max 0 and queue_depth 0."""
+    depth = 3 if "v4_load_inconsistent" in core.defects else 0
+    return {
+        "queue_depth": depth, "queue_max": 0, "p50_ms": None, "p95_ms": None,
+        "shed_total": core.shed_total, "in_flight": core.in_flight,
+    }  # fmt: skip
+
+
 def capabilities(core: Core) -> Reply:
     cfg, d = core.cfg, core.defects
     limits: dict[str, object] = {
@@ -16,7 +25,7 @@ def capabilities(core: Core) -> Reply:
     }
     supports: dict[str, bool] = cfg.supports_flags()
     body: dict[str, object] = {
-        "contract": "v0.3" if "bad_contract_version" in d else "0.3",
+        "contract": "v0.3" if "bad_contract_version" in d else ("0.4" if cfg.v04 else "0.3"),
         "provider": {"name": cfg.name, "version": cfg.provider_version},
         "provenance": "quotable",
         "labels": list(cfg.ingest_labels or ("public", "verified")),
@@ -35,6 +44,11 @@ def capabilities(core: Core) -> Reply:
         supports.update(ingest=True, ingest_async=cfg.ingest_async)
         if cfg.ingest_labels is not None:
             body["ingest_labels"] = list(cfg.ingest_labels)
+    if cfg.v04:
+        supports["supersedes_mode"] = cfg.supersedes_mode  # type: ignore[assignment]
+        if cfg.score_gated:
+            supports["score_gated"] = True
+        body["load"] = _load(core)
     if "no_index_version" in d:
         del body["index_version"]
     return Reply(200, body)

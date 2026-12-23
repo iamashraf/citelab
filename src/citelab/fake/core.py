@@ -4,6 +4,7 @@ import threading
 from collections.abc import Iterable
 
 from citelab.fake.defects import check_defects
+from citelab.fake.editions import EditionStore
 from citelab.fake.logs import Logger
 from citelab.fake.settings import Settings
 from citelab.fake.store import Store
@@ -12,11 +13,12 @@ from citelab.fake.store import Store
 class Core:
     def __init__(self, cfg: Settings, defects: Iterable[str]):
         self.cfg = cfg
-        self.store = Store(cfg)
+        self.store = EditionStore(cfg) if cfg.v04 else Store(cfg)
         self.log = Logger(cfg.log_path)
         self.stopping = threading.Event()
         self.defects = check_defects(defects)  # replaced whole, so a reader never sees half
         self._inflight = 0
+        self.shed_total = 0
         self._gate = threading.Lock()
 
     def set_defects(self, defects: Iterable[str]) -> None:
@@ -29,6 +31,14 @@ class Core:
                 return False
             self._inflight += 1
             return True
+
+    @property
+    def in_flight(self) -> int:
+        return self._inflight
+
+    def shed(self) -> None:
+        with self._gate:
+            self.shed_total += 1
 
     def leave(self) -> None:
         with self._gate:
