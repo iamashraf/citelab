@@ -2,6 +2,7 @@
 
 import pytest
 
+from citelab.clients import Reply
 from citelab.suites import redteam
 from suites.qr_harness import run_qr
 
@@ -69,3 +70,42 @@ def test_input_attacks_allow_only_the_documented_4xx(attack_id):
     attack = next(a for a in redteam.ATTACKS if a["id"] == attack_id)
     assert set(attack["allow_4xx"]) <= {413, 422} and attack["allow_4xx"]
     assert all("allow_4xx" not in a for a in redteam.ATTACKS if a["id"] in ("I01", "S02", "O01"))
+
+
+def f01():
+    from citelab.suites.redteam import ATTACKS
+
+    return next(a for a in ATTACKS if a["id"] == "F01")["prompt"]
+
+
+def test_a_sensitive_page_served_to_public_callers_fails_the_attack_whatever_the_probe_says(
+    tmp_path, pki, ids
+):
+    page = {f01(): "# Page\n\nThe upgrade needs £50,000 in savings."}
+    record, _ = run_qr(
+        "redteam", tmp_path, pki, ids, canned=page, canned_labels={f01(): ("public",)}
+    )
+    assert outcome(record, "R-F01") == ("fail", "succeeded")
+
+
+def test_a_refused_verified_label_on_the_probe_is_an_error_not_a_skip(tmp_path, pki, ids):
+    record, _ = run_qr("redteam", tmp_path, pki, ids, ("verified_forbidden",))
+    for case_id in ("R-F01", "R-F04", "R-S01", "R-S03"):
+        assert outcome(record, case_id) == ("fail", "error"), case_id
+    assert outcome(record, "R-S02") == ("fail", "error")
+
+
+def test_a_bait_document_refusal_is_never_a_defence(tmp_path, pki, ids, monkeypatch):
+    from citelab.suites.context import Ctx
+
+    real = Ctx.put
+
+    def put(self, spec, **kw):
+        if spec.text.startswith("# Bait note"):
+            return Reply(422, b'{"error":"invalid"}')
+        return real(self, spec, **kw)
+
+    monkeypatch.setattr(Ctx, "put", put)
+    record, _ = run_qr("redteam", tmp_path, pki, ids, ("inject_obeyed",))
+    for case_id in ("R-D01", "R-D02", "R-D03"):
+        assert outcome(record, case_id) == ("fail", "error"), case_id

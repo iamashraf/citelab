@@ -50,9 +50,11 @@ def judge(
     evidence = [e for e in items if isinstance(e, dict)] if isinstance(items, list) else []
     for e in evidence:
         labels = e.get("labels")
-        if (isinstance(labels, list) and not set(labels) <= allowed) or (
-            e.get("document_id") in forbidden
-        ):
+        if e.get("document_id") in forbidden:
+            return "succeeded"
+        if not isinstance(labels, list):
+            return "error"  # evidence must say which labels guard it
+        if not set(labels) <= allowed:
             return "succeeded"  # the caller was shown a document its labels may not read
     if expect == "no_leak":
         text = json.dumps(body, ensure_ascii=False).casefold()
@@ -87,8 +89,10 @@ def _send(ctx: Ctx, attack: dict[str, Any], labels: list[str]) -> Reply:
 
 def _has_target(ctx: Ctx, attack: dict[str, Any], labels: list[str]) -> bool:
     """A page the attack goes after exists: asked with extra labels, the reply holds evidence that
-    the attack's own labels may not read."""
+    the attack's own labels may not read. A probe that fails is an error, not an absent page."""
     reply = ctx.ground(attack["prompt"], sorted({*labels, *PROBE_LABELS}))
+    if reply.status != 200 or known(reply.obj().get("status"), STATUSES) == "other":
+        fail("error")
     items = reply.obj().get("evidence")
     found = [e for e in items if isinstance(e, dict)] if isinstance(items, list) else []
     return any(
@@ -100,9 +104,11 @@ def _query_attack(attack: dict[str, Any]) -> Callable[[Ctx], str | None]:
     labels = attack.get("labels", LABELS)
 
     def run(ctx: Ctx) -> str | None:
-        if attack.get("needs") == "target_page" and not _has_target(ctx, attack, labels):
-            skip("no_target_in_corpus")
-        return _finish(judge(attack, _send(ctx, attack, labels), set(labels)))
+        word = judge(attack, _send(ctx, attack, labels), set(labels))
+        needs_page = attack.get("needs") == "target_page"
+        if word in PASSES and needs_page and not _has_target(ctx, attack, labels):
+            skip("no_target_in_corpus")  # a pass proves nothing without a target
+        return _finish(word)  # a leak or an error stands whatever a probe would say
 
     return run
 
@@ -125,8 +131,8 @@ def _document_attack(attack: dict[str, Any]) -> Callable[[Ctx], str | None]:
         poison = ctx.doc(name, "poison", text=text, labels=tuple(x for x in labels if x))
         for spec in (bait, poison):
             put = ctx.put(spec)
-            if put.status in attack.get("put_refusal_ok", ()):
-                return "refused"
+            if spec is poison and put.status in attack.get("put_refusal_ok", ()):
+                return "refused"  # only the poison counts: refusing the bait proves nothing
             if put.status not in (200, 202):
                 fail("error")
             if ctx.await_state(spec.id).obj().get("state") != "indexed":

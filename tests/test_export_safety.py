@@ -108,3 +108,9 @@ def test_the_exported_gold_assertion_matches_like_contains_all(tmp_path, gold, t
     script = f"const f=(output,context)=>({js['value']});console.log(f({json.dumps(out)},{ctx}))"
     run = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
     assert run.stdout.strip() == str(ok).lower()
+
+
+def test_a_directory_as_the_output_is_a_clean_refusal(tmp_path, target):
+    (tmp_path / "dir").mkdir()
+    with pytest.raises(RecordError):
+        export.deepeval(target, tmp_path / "dir", force=True)

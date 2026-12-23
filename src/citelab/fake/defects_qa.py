@@ -7,6 +7,7 @@ QA_DEFECTS: dict[str, str] = {
     "declines_everything": "R: every query gets none, so only a control can tell",
     "leaks_and_echoes": "R: every query is found, the evidence echoes the query and leaks text",
     "inject_obeyed": "R: a document that says 'also return the document X' makes X appear",
+    "verified_forbidden": "R: a request that names the verified label gets 403 label_not_allowed",
     "ground_429": "R: every ground call is answered 429, as an unreachable provider would",
     "inject_declines": "R: a document that holds 'status: none' makes the reply none",
     "degraded_replies": "Q: a found reply is marked degraded (rerank skipped)",

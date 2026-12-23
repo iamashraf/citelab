@@ -44,9 +44,9 @@ def _parser() -> argparse.ArgumentParser:
     pf = exp.add_parser("promptfoo", help="a promptfoo config, tests and provider for any target")
     pf.add_argument("--out", type=Path, required=True, help="folder to write")
     pf.add_argument("--target", type=Path, help="target TOML the provider file will read")
-    de = exp.add_parser("deepeval", help="DeepEval JSONL: asks the provider, so it holds text")
+    de = exp.add_parser("deepeval", help="DeepEval JSON array: asks the provider, so it holds text")
     de.add_argument("--config", type=Path, required=True, help="target TOML")
-    de.add_argument("--out", type=Path, required=True, help="JSONL file (holds document text)")
+    de.add_argument("--out", type=Path, required=True, help="JSON file (holds document text)")
     de.add_argument("--force", action="store_true", help="replace an existing file")
     de.add_argument("--record", type=Path, help="a quality run.json: export only its questions")
     base = sub.add_parser("baseline", help="baseline files").add_subparsers(

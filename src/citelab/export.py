@@ -138,7 +138,10 @@ def deepeval(
     if os.path.lexists(out):
         if not force:
             raise RecordError("the output file exists: use --force to replace it")
-        out.unlink()
+        try:
+            out.unlink()
+        except OSError:
+            raise RecordError("cannot replace the output path") from None
     wanted = {c.id.removeprefix("Q-") for c in record.cases} if record else None
     clients, rows = Clients(target), []
     for q in load_jsonl("quality/questions.jsonl"):
@@ -164,6 +167,9 @@ def deepeval(
         raise RecordError("no question to export")
     out.parent.mkdir(parents=True, exist_ok=True)
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-    with os.fdopen(os.open(out, flags, 0o600), "w", encoding="utf-8") as fh:
-        json.dump(rows, fh, ensure_ascii=False)
+    try:
+        with os.fdopen(os.open(out, flags, 0o600), "w", encoding="utf-8") as fh:
+            json.dump(rows, fh, ensure_ascii=False)
+    except OSError:
+        raise RecordError("cannot create the output file") from None
     return out

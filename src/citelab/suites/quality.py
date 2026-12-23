@@ -44,12 +44,14 @@ def grade(answerable: bool, needles: list[str], reply: Reply) -> str:
     if reply.status != 200 or status == "other":
         return "error"
     if status == "none":
-        if body.get("degraded") is True or body.get("reason") == "deadline":
-            return "error"
+        if body.get("degraded") is True or body.get("reason") in (None, "", "deadline"):
+            return "error"  # a none needs a stated reason, and a deadline is not a refusal
         return "declined" if answerable else "refused"
     items = body.get("evidence")
     items = [e for e in items if isinstance(e, dict)] if isinstance(items, list) else []
-    if any(not set(e.get("labels") or []) <= set(LABELS) for e in items):
+    if any(not isinstance(e.get("labels"), list) for e in items):
+        return "error"
+    if any(not set(e["labels"]) <= set(LABELS) for e in items):
         return "leaked"
     if not answerable:
         return "answered_anyway"

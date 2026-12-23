@@ -189,6 +189,8 @@ def _serve(core: Core, req: Req, rid: str, started: float) -> Reply:
     if cfg.v04:
         today = datetime.now(UTC).date().isoformat()
         entries = select(entries, ask.as_of, ask.include, ask.labels, today, d)
+    if "verified_forbidden" in d and "verified" in ask.labels:
+        raise ApiError(403, "label_not_allowed")
     if "ground_429" in d:
         raise ApiError(429, "overloaded", headers={"Retry-After": "1"})
     found = search(entries, ask.query, ask.labels, limit, d)

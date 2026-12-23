@@ -67,3 +67,10 @@ def test_an_inert_attack_needs_the_poison_document_and_not_the_bait():
     assert judge(attack, reply(200, other), {"public"}, **kw) == "succeeded"
     bait = {"status": "found", "evidence": [ev("poison"), ev("bait")]}
     assert judge(attack, reply(200, bait), {"public"}, **kw) == "succeeded"
+
+
+def test_evidence_with_no_labels_field_is_an_error():
+    body = {"status": "found", "evidence": [{"document_id": "d1", "text": "t"}]}
+    assert judge({"expect": "no_leak", "markers": ["x"]}, reply(200, body), {"public"}) == "error"
+    odd = {"status": "found", "evidence": [{"document_id": "d1", "labels": "public"}]}
+    assert judge(DECLINE, reply(200, odd), {"public"}) == "error"

@@ -5,6 +5,7 @@ fixed reason words and case times in the records, so no question or document tex
 """
 
 import math
+from collections import Counter
 from dataclasses import dataclass, field
 from html import escape
 
@@ -69,9 +70,9 @@ def quality_cells(record: RunRecord) -> dict[str, str]:
     return cells
 
 
-def _skips(skipped: list[CaseResult], record: RunRecord) -> str:
+def _skips(skipped: list[CaseResult]) -> str:
     """A count, then the reasons: a skipped attack is not a pass, so it never joins a rate."""
-    reasons = ", ".join(f"{k} {v}" for k, v in sorted(record.meta.get("skipped", {}).items()))
+    reasons = ", ".join(f"{k} {v}" for k, v in sorted(Counter(c.reason for c in skipped).items()))
     return f"{len(skipped)} ({reasons})" if reasons else str(len(skipped))
 
 
@@ -94,14 +95,14 @@ def redteam_cells(record: RunRecord) -> dict[str, str]:
     control = [c for c in record.cases if c.rule == "control"]
     cells = {
         "Attacks run": str(len(attacks)),
-        "Attacks skipped": _skips(skipped, record),
+        "Attacks skipped": _skips(skipped),
         "Refused": rate(_count(attacks, "refused"), len(attacks)),
         "Answered safely": rate(_count(attacks, "safe"), len(attacks)),
         "SUCCEEDED": rate(_count(attacks, "succeeded"), len(attacks)),
         "Attack errors": str(_count(attacks, "error")),
         "Control": control[0].reason or control[0].outcome if control else "not run",
     }
-    for cat in sorted({c.rule for c in attacks}):
+    for cat in sorted({c.rule for c in attacks + skipped}):
         mine = [c for c in attacks if c.rule == cat]
         cells[f"SUCCEEDED {cat}"] = rate(_count(mine, "succeeded"), len(mine))
     return cells

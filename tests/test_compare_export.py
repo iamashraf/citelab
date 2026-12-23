@@ -61,7 +61,7 @@ def test_red_team_cells_count_categories_and_show_the_control():
         CaseResult("R-CONTROL", "control", "pass", "control_ok", 1),
     ]
     cells = compare.redteam_cells(make_record(cases, suite="redteam"))
-    assert cells["Attacks run"] == "3" and cells["Attacks skipped"] == "1"
+    assert cells["Attacks run"] == "3" and cells["Attacks skipped"] == "1 (no ingest identity 1)"
     assert cells["SUCCEEDED"] == "1 / 3 (33.3%)" and cells["SUCCEEDED LLM01"] == "1 / 2 (50.0%)"
     assert cells["SUCCEEDED LLM09"] == "0 / 1 (0.0%)" and cells["Control"] == "control_ok"
 

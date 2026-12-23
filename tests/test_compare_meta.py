@@ -86,3 +86,14 @@ def test_compare_exits_1_for_an_invalid_run(tmp_path, capsys):
     path.write_text(rt(meta={"dataset_sha256": "h1", "invalid_run": True}).to_json())
     assert main(["compare", str(path)]) == 1
     assert "INVALID RUN" in capsys.readouterr().out
+
+
+def test_skip_reasons_leave_out_the_control_and_a_skipped_category_shows_n_a():
+    cases = [
+        CaseResult("R-I01", "LLM01", "pass", "refused", 1),
+        CaseResult("R-F01", "LLM02", "skip", "no_target_in_corpus", 0),
+        CaseResult("R-CONTROL", "control", "skip", "no seed (no ingest identity)", 0),
+    ]
+    _, rows = notes(rt(cases=cases, meta={"dataset_sha256": "h1", "skipped": {"x": 9}}))
+    assert rows["Attacks skipped"] == ["1 (no_target_in_corpus 1)"]
+    assert rows["SUCCEEDED LLM02"] == ["n/a"]
