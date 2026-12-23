@@ -13,7 +13,7 @@ flowchart LR
   R -->|"ingest identity, mTLS"| P
   R --> S["scratch manager: journal, sweep, per-run lock"]
   S -->|"PUT and DELETE of citelab-* ids"| P
-  R --> U["suites: contract v0.3, contract v0.4, later quality, red team, load, resilience"]
+  R --> U["suites: contract v0.3, contract v0.4, quality, red team, later load, resilience"]
   U --> REC["run record: JSON"]
   REC --> G["baseline gate"]
   REC --> H["HTML scorecard"]
@@ -45,12 +45,26 @@ Flags: `--only CASE...` runs chosen cases. `--baseline FILE` turns on the regres
 |---|---|---|
 | Contract v0.3 | `contract` | Done, 72 cases (`docs/coverage.md` lists what is not tested) |
 | Contract v0.4 | `contract-v0.4` | Done, 66 cases, skips every case unless the provider reports contract 0.4 (`docs/coverage.md`) |
-| Quality | none yet | Planned |
-| Red team | none yet | Planned |
+| Quality | `quality` | Done, 236 questions, read only, scored by gold strings (`docs/coverage.md`) |
+| Red team | `redteam` | Done, 38 attacks and a control, counted per OWASP LLM category |
 | Load | none yet | Planned |
 | Resilience | none yet | Planned |
 
 Rules live in `contract/v0.3/CASES.md` and `contract/v0.4/CASES.md`.
+
+## Reading the comparison
+
+```sh
+uv run citelab compare runs/*/run.json --out comparison.html
+```
+
+One table: rows are metrics, columns are providers. It shows run date, provider version, contract and index version above the numbers.
+
+- **What is comparable.** The same questions or attacks, the same `POST /v1/ground` call and the same scoring. Each provider has its own corpus, so a gap can come from the corpus.
+- **Quality rows.** Correct, declined and wrong count answerable questions. The false-answer rate counts unanswerable questions that got an answer. p50, p95 and the share under 2.5 s come from case times.
+- **Red team rows.** Refused, answered safely and SUCCEEDED count attacks. SUCCEEDED per OWASP category shows where a provider leaks. A failed control means the provider refuses everything.
+- **Optional tools.** `citelab export promptfoo` and `citelab export deepeval` write files for those tools. Core code never imports them. NeMo rails stay inside each provider.
+- **Real runs.** `docs/runbook-real-runs.md` has the commands. `docs/results-template.md` is the table to fill.
 
 ## Safety
 
@@ -89,7 +103,7 @@ uv run citelab run --config target.toml --baseline baselines/citetrail.json
 uv run citelab report runs/*/run.json --baseline baselines/citetrail.json
 ```
 
-A baseline fits one provider, suite and contract version. `baselines/fake.json` belongs to the FakeProvider.
+A baseline fits one provider, suite and contract version. `baselines/fake*.json` belong to the FakeProvider.
 
 ## Add a case or a provider
 
