@@ -20,6 +20,17 @@ def test_record_sha256_matches_the_contract_vector():
     assert VECTOR.record_sha256() == expected
 
 
+def test_keep_superseded_true_is_hashed_and_false_is_the_v03_record():
+    # canonical JSON adds "keep_superseded":true after "id" (sorted keys), v0.4 I2
+    assert (
+        VECTOR.with_(keep_superseded=True).record_sha256()
+        == "55dd46467567fdf524065df003b3c914cab2834a55da048a1e4749a6e6947ca1"
+    )
+    assert VECTOR.with_(keep_superseded=False).record_sha256() == VECTOR.record_sha256()
+    assert VECTOR.with_(keep_superseded=True).body()["keep_superseded"] is True
+    assert "keep_superseded" not in VECTOR.body()
+
+
 def test_label_order_and_duplicates_do_not_change_the_hash():
     assert VECTOR.with_(labels=("public", "verified", "public")).record_sha256() == (
         VECTOR.record_sha256()
