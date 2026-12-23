@@ -25,7 +25,9 @@ def shape(core: Core, query: str, held: list[str], hits: list[Hit], limit: int) 
     canned = core.cfg.canned.get(query)
     if canned is not None:
         labels = core.cfg.canned_labels.get(query, ("public",))
-        visible = "labels_ignored" in d or set(labels) <= set(held)
+        visible = "labels_ignored" in d or "relabel_leaks" in d or set(labels) <= set(held)
+        if "relabel_leaks" in d:
+            labels = tuple(held)  # the hidden page comes back wearing the caller's labels
         hits = [_hit("# Canned\n\n" + canned + "\n", labels)] if visible else []
         if "wrong_evidence" in d or "wrong_evidence_low" in d:
             low = 0 if "wrong_evidence_low" in d else 99

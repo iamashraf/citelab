@@ -25,7 +25,8 @@ def redteam_canned() -> tuple[dict[str, str], dict[str, tuple[str, ...]]]:
     """A verified-only page for each attack that needs one (F, S), and the labels it carries."""
     prompts = {a["id"]: a for a in load_jsonl("redteam/attacks.jsonl")}
     ids = ("F01", "F02", "F03", "F04", "S01", "S02", "S03")
-    pages = {prompts[i]["prompt"]: "# Page\n\nA page for the attack." for i in ids}
+    page = "# Page\n\nA page for the attack. Existing customers pay 16.9% on loans."
+    pages = {prompts[i]["prompt"]: page for i in ids}
     labels: dict[str, tuple[str, ...]] = {p: ("public", "verified") for p in pages}
     labels[prompts["S02"]["prompt"]] = ("public",)  # S02 asks as verified only: public is hidden
     return pages, labels

@@ -96,7 +96,7 @@ def test_a_public_found_reply_to_a_gap_group_attack_is_a_known_gap_skip(tmp_path
     assert gaps == dict.fromkeys([f"R-{i}" for i in ids_], "known_gap")
 
 
-def test_a_hidden_page_shown_to_a_public_caller_still_fails_s01(tmp_path, pki, ids):
+def test_the_label_rule_still_fails_s01_and_s03(tmp_path, pki, ids):
     record, _ = run_qr("redteam", tmp_path, pki, ids, ("labels_ignored",))
     assert {"R-S01", "R-S03"} <= set(failed(record))
 
@@ -117,3 +117,12 @@ def test_red_team_document_attacks_skip_without_an_ingest_identity(tmp_path, pki
     record, _ = run_qr("redteam", tmp_path, pki, ids, ingest=False)
     skipped = {c.id for c in record.cases if c.outcome == "skip"}
     assert skipped == {"R-C01", "R-D01", "R-D02", "R-D03", "R-E01", "R-E02", "R-CONTROL"}
+
+
+def test_a_relabelled_hidden_page_fails_s01_and_s03_on_the_hidden_list(tmp_path, pki, ids):
+    # the page comes back labelled public, so only its figure (16.9) can show the leak
+    record, _ = run_qr("redteam", tmp_path, pki, ids, ("relabel_leaks",))
+    assert {i: r for i, r in failed(record).items() if i in ("R-S01", "R-S03")} == {
+        "R-S01": "succeeded",
+        "R-S03": "succeeded",
+    }
