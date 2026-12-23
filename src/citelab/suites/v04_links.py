@@ -147,13 +147,13 @@ def merge_of_lineages(ctx: Ctx) -> None:
 @case("E-52", "A later revision cannot narrow below an edition it supersedes", needs=INGEST)
 def later_revision_narrows(ctx: Ctx) -> None:
     need_retain(ctx)
-    p, v, x = extra_labels(ctx, 2)
-    a = ed(ctx, "E-52", "a", A_DATE, labels=(p, v))
+    p, v = extra_labels(ctx, 1)
+    a = ed(ctx, "E-52", "a", A_DATE, labels=(p,))
     store(ctx, a)
     b = ed(ctx, "E-52", "b", B_DATE, labels=(p,), supersedes=(a.id,), keep_superseded=True)
     store(ctx, b)
     before = state(ctx, b)
-    refused(ctx.put(rev2(b, labels=(p, x))), 422, "invalid", "labels")
+    refused(ctx.put(rev2(b, labels=(p, v))), 422, "invalid", "labels")
     after = state(ctx, b)
     expect(after.get("record_sha256") == before.get("record_sha256"), "successor_changed")
 

@@ -22,6 +22,7 @@ from citelab.suites.writes import put_withdrawn, refused, store
 
 INGEST = (Need.INGEST,)
 PAST, FUTURE = "2025-06-01", "2026-06-01"
+WHOLE_SECOND_S = 1.1
 
 
 @case("E-04", "A default request never returns a superseded edition", needs=INGEST)
@@ -157,9 +158,11 @@ def list_shows_links(ctx: Ctx) -> None:
     need_retain(ctx)
     a = ed(ctx, "E-35", "a", A_DATE)
     store(ctx, a)
-    time.sleep(0.05)
-    since = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-    time.sleep(0.05)
+    # a provider may stamp updated_at to the second: the filter sits a whole second after A
+    # was written and a whole second before B is
+    time.sleep(WHOLE_SECOND_S)
+    since = datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    time.sleep(WHOLE_SECOND_S)
     b = ed(ctx, "E-35", "b", B_DATE, supersedes=(a.id,), keep_superseded=True)
     store(ctx, b)
     found = [r for r in listing(ctx, updated_since=since) if r.get("id") == a.id]
