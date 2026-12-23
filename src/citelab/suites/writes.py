@@ -1,5 +1,7 @@
 """Small helpers the document write cases share. Reasons are fixed words, codes and numbers."""
 
+import time
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from citelab.clients import Reply
@@ -8,6 +10,20 @@ from citelab.suites.base import expect, expect_status
 from citelab.suites.context import Ctx
 
 OTHER_TEXT = body_text("Probe note", "Another paragraph for the same document.")
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def stamp_before_write() -> str:
+    """An updated_since value 50 ms before now, taken at 0.1 s to 0.5 s into a whole second so
+    that a write of up to 0.4 s ends in the same second. A provider that stores whole seconds
+    then holds a time before the stamp, unless it floors the filter as well."""
+    fraction = _now().microsecond / 1e6
+    if not 0.1 <= fraction <= 0.5:
+        time.sleep((0.1 - fraction) % 1.0)
+    return (_now() - timedelta(milliseconds=50)).isoformat().replace("+00:00", "Z")
 
 
 def written(ctx: Ctx, reply: Reply, what: str) -> None:

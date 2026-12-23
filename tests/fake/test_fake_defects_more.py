@@ -2,6 +2,7 @@
 
 import pytest
 
+from citelab.suites.writes import stamp_before_write
 from fake.fake_cases import Case, check, seed
 from fake.fake_docs import FEE, doc, ground, put
 from waiting import settle_async
@@ -34,6 +35,12 @@ def _state_filter(e):
 def _since_ignored(e):
     seed(e)
     return len(_list(e, "?updated_since=2999-01-01T00:00:00Z").json["documents"])
+
+
+def _since_before_write(e):
+    since = stamp_before_write()
+    seed(e)
+    return len(_list(e, "?updated_since=" + since).json["documents"])
 
 
 def _sorted(e):
@@ -78,6 +85,7 @@ CASES = {
         lambda e: _list(e, "?updated_since=2000-01-01T00:00:00").status, 422, 200
     ),
     "updated_since_ignored": Case(_since_ignored, 0, 1),
+    "updated_since_stamp_floored": Case(_since_before_write, 1, 0),
     "list_unsorted": Case(_sorted, True, False),
     "cursor_repeats": Case(_page_two_repeats, False, True),
     "log_leaks_text": Case(_log_has_title, False, True),

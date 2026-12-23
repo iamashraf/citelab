@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 
 from citelab.suites.base import Need, case, expect, expect_status, fail, skip
 from citelab.suites.context import Ctx
-from citelab.suites.writes import refused, store
+from citelab.suites.writes import refused, stamp_before_write, store
 
 MAX_PAGES = 100
 KEYS = ("id", "revision", "state", "content_sha256", "record_sha256", "labels", "supersedes")
@@ -76,6 +76,15 @@ def updated_since_future(ctx: Ctx) -> None:
     store(ctx, ctx.doc("I8.4"))
     later = (datetime.now(UTC) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     expect(_records(ctx, updated_since=later) == [], "future_listing_not_empty")
+
+
+@case("I8.7", "updated_since 50 ms before a write lists the record", needs=(Need.INGEST,))
+def updated_since_just_before(ctx: Ctx) -> None:
+    ctx.require_ingest()
+    since = stamp_before_write()
+    spec = ctx.doc("I8.7")
+    store(ctx, spec)
+    expect(spec.id in _ids(_records(ctx, updated_since=since)), "record_before_filter_missing")
 
 
 @case("I8.5", "Following next visits every record once in id order", needs=(Need.INGEST,))

@@ -1,7 +1,6 @@
 """v0.4 cases: what a request sees of retained editions (E-04 to E-10, E-21 to E-35)."""
 
-import time
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from citelab.suites.base import Need, case, expect
 from citelab.suites.context import Ctx
@@ -18,11 +17,10 @@ from citelab.suites.v04_support import (
     seen,
     view,
 )
-from citelab.suites.writes import put_withdrawn, refused, store
+from citelab.suites.writes import put_withdrawn, refused, stamp_before_write, store
 
 INGEST = (Need.INGEST,)
 PAST, FUTURE = "2025-06-01", "2026-06-01"
-WHOLE_SECOND_S = 1.1
 
 
 @case("E-04", "A default request never returns a superseded edition", needs=INGEST)
@@ -156,13 +154,10 @@ def deleted_text_not_cited(ctx: Ctx) -> None:
 @case("E-35", "The document list shows the link of a retained edition", needs=INGEST)
 def list_shows_links(ctx: Ctx) -> None:
     need_retain(ctx)
+    # strict: a filter 50 ms before A is written must list A, whatever the stamp precision
+    since = stamp_before_write()
     a = ed(ctx, "E-35", "a", A_DATE)
     store(ctx, a)
-    # a provider may stamp updated_at to the second: the filter sits a whole second after A
-    # was written and a whole second before B is
-    time.sleep(WHOLE_SECOND_S)
-    since = datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-    time.sleep(WHOLE_SECOND_S)
     b = ed(ctx, "E-35", "b", B_DATE, supersedes=(a.id,), keep_superseded=True)
     store(ctx, b)
     found = [r for r in listing(ctx, updated_since=since) if r.get("id") == a.id]
