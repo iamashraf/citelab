@@ -7,7 +7,8 @@ from pathlib import Path
 
 from citelab.config import ConfigError, load_target
 from citelab.gate import BaselineError, check, load_baseline, make_baseline, save_baseline
-from citelab.record import RecordError, RunRecord, load_record
+from citelab.lock import LockError
+from citelab.record import RecordError, RunRecord, load_record, write_atomic
 from citelab.runner import RunError, RunOptions, run_suite
 from citelab.scorecard import render
 
@@ -70,7 +71,10 @@ def _run(args: argparse.Namespace) -> int:
 def _report(args: argparse.Namespace) -> int:
     records = [load_record(p) for p in args.records]
     baselines = {b.provider: b for b in map(load_baseline, args.baseline)}
-    args.out.write_text(render(records, baselines), encoding="utf-8")
+    try:
+        write_atomic(args.out, render(records, baselines))
+    except OSError:
+        raise RecordError("cannot write the scorecard") from None
     print(f"scorecard: {args.out}")
     return EXIT_OK
 
@@ -88,6 +92,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "run":
             return _run(args)
         return _report(args) if args.command == "report" else _accept(args)
-    except (ConfigError, RunError, RecordError, BaselineError) as err:
+    except (ConfigError, RunError, RecordError, BaselineError, LockError) as err:
         print(f"error: {err}", file=sys.stderr)
         return EXIT_USAGE

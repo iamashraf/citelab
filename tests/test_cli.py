@@ -10,6 +10,7 @@ import pytest
 
 from citelab.cli import main
 from citelab.fake import FakeProvider
+from citelab.lock import target_lock
 from citelab.suites.base import Case, fail
 from fake.fake_client import server_tls
 from support import READ_TOKEN, write_target
@@ -147,3 +148,34 @@ def test_python_dash_m_citelab_prints_help():
         [sys.executable, "-m", "citelab", "--help"], capture_output=True, text=True, check=False
     )
     assert out.returncode == 0 and "run" in out.stdout and "report" in out.stdout
+
+
+def test_an_output_folder_that_cannot_be_made_exits_two(suite, config, tmp_path, capsys):
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    assert run(config(), blocker / "runs") == 2
+    err = capsys.readouterr().err
+    assert err.startswith("error: ") and "Traceback" not in err
+
+
+def test_a_second_run_on_one_scratch_target_exits_two(suite, config, tmp_path, capsys):
+    cfg = config()
+    with target_lock(tmp_path / "runs", "fake"):
+        assert run(cfg, tmp_path / "runs") == 2
+    assert "another run" in capsys.readouterr().err
+    assert run(cfg, tmp_path / "runs") == 0  # the lock is gone with the first run
+
+
+def test_report_replaces_the_scorecard_whole_or_not_at_all(suite, config, tmp_path, monkeypatch):
+    run(config(), tmp_path / "runs")
+    record = next((tmp_path / "runs").glob("*/run.json"))
+    out = tmp_path / "card.html"
+    out.write_text("old card")
+
+    def broken(src, dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("citelab.record.os.replace", broken)
+    assert main(["report", str(record), "--out", str(out)]) == 2
+    assert out.read_text() == "old card"
+    assert [p.name for p in tmp_path.glob(".card.html.*")] == []

@@ -4,6 +4,7 @@ import re
 import time
 import uuid
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,6 +14,7 @@ from citelab import __version__
 from citelab.clients import Clients
 from citelab.config import Target
 from citelab.documents import body_text
+from citelab.lock import target_lock
 from citelab.record import CaseResult, RunRecord, RunWriter, sanitize_reason
 from citelab.scratch import Journal, Scratch, ScratchError, doc_id
 from citelab.suites.base import NEED_REASON, Case, CaseFailed, CaseSkipped, Need, Outcome
@@ -142,6 +144,14 @@ def run_suite(
     target: Target,
     options: RunOptions,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> tuple[RunRecord, Path]:
+    """A scratch target takes one run at a time: a second run is refused before any request."""
+    with target_lock(options.out_dir, target.name) if target.scratch else nullcontext():
+        return _run_suite(target, options, clock)
+
+
+def _run_suite(
+    target: Target, options: RunOptions, clock: Callable[[], datetime]
 ) -> tuple[RunRecord, Path]:
     run_id = options.run_id or uuid.uuid4().hex[:6]
     started = clock()

@@ -31,7 +31,8 @@ def serve(tmp_path, pki, ids):
 
 
 def records(out):
-    return [load_record(p) for p in sorted(out.glob("*/run.json"))]
+    found = [load_record(p) for p in out.glob("*/run.json")]
+    return sorted(found, key=lambda r: r.started)  # two runs can share the folder's second
 
 
 def test_a_conformant_provider_passes_every_case_and_leaves_nothing(serve, tmp_path, capsys):
