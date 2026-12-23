@@ -115,4 +115,4 @@ def html(runs: dict[str, RunRecord]) -> str:
         + "</ul>"
         for heading, rows in _sections(runs)
     )
-    return f"<details><summary>{HEAD}</summary>{body}</details>"
+    return f"<details><summary>{escape(HEAD)}</summary>{body}</details>"
