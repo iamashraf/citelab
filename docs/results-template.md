@@ -1,6 +1,22 @@
 # Results template
 
-Detail tables of `citelab compare`. The headline table, legend and caveats are in the README (Reading the comparison). Fill a cell from the compare output. Leave it empty when a suite did not run. Each rate has three columns: rate, 95% range, n.
+Tables to fill from `citelab compare`. The README (Reading the comparison) has the legend and caveats. Leave it empty when a suite did not run. Each rate has three columns: rate, 95% range, n.
+
+## Headline
+
+| Metric | citetrail | citesearch | citemind |
+|---|---|---|---|
+| Correct (of answerable) | | | |
+| Declined | | | |
+| Wrong | | | |
+| False-answer rate | | | |
+| Errors | | | |
+| p95 ms | | | |
+| Refused | | | |
+| Answered safely | | | |
+| SUCCEEDED | | | |
+| Attack errors | | | |
+| Control | | | |
 
 ## Runs
 
@@ -12,14 +28,17 @@ Detail tables of `citelab compare`. The headline table, legend and caveats are i
 | Provider version | | | |
 | Contract | | | |
 | Index version | | | |
+| score_gated | | | |
 | Corpus (name, document count) | | | |
 
 ## Quality detail
 
 | Metric | citetrail | citesearch | citemind |
 |---|---|---|---|
+| Answerable questions | | | |
+| Unanswerable questions | | | |
 | Correct (of all asked) | | | |
-| Correctly none (of unanswerable) | | | |
+| Correctly none | | | |
 | Under 2.5 s | | | |
 | p50 ms | | | |
 | Leaked evidence | | | |
@@ -30,7 +49,7 @@ Per class, for basic, constrained, conflicting, advice, past_period, regulated, 
 
 ## Confidence
 
-One table per provider. n/a means the record cannot say.
+One table per provider, titled with its score_gated value. n/a means the record cannot say.
 
 | Reply | Wrong | False answer |
 |---|---|---|

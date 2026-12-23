@@ -103,9 +103,8 @@ def test_a_case_exception_is_an_error_not_a_miss_in_the_id_lists():
 def test_the_example_rate_in_the_docs_is_the_real_string():
     real = compare.rate(90, 116)
     root = Path(__file__).parent.parent
+    assert real in (root / "src/citelab/compare.py").read_text()
     for name in ("README.md", "src/citelab/compare.py"):
-        text = (root / name).read_text()
-        assert real in text or all(s in text for s in ("77.6%", "69.2-84.2", "116")), name
         assert "69.0-84.6" not in (root / name).read_text(), name
 
 

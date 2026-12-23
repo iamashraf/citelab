@@ -66,6 +66,7 @@ def test_a_rate_is_three_columns_not_one_string():
     assert row == ["Correct (of answerable)", "50.0%", "9.5-90.5", "2"]
     assert compare_view.headline(table).sub == ["Metric", "rate", "95% range", "n"]
     assert not re.search(r"\) n=\d", out)
+    assert not re.search(r"\) n=\d", view(q(), rt())[1])
 
 
 def test_a_count_with_a_rate_and_a_plain_cell_keep_their_place():
@@ -107,7 +108,7 @@ def test_no_score_gated_or_a_schema_1_record_shows_n_a_in_the_confidence_table()
         table, out = view(rec)
         (grid,) = [g for g in compare_view.detail(table) if g.title.startswith("Confidence")]
         assert all(c == "n/a" for r in grid.body for c in r[1:])
-        assert out.startswith("a: complete") or "citemind" in out
+        assert "(score_gated n/a)" in out
 
 
 def test_the_legend_and_the_caveats_each_appear_once_and_the_list_is_short():
@@ -162,3 +163,55 @@ def test_the_compare_command_prints_the_new_layout(tmp_path, capsys):
     assert main(["compare", str(path)]) == 0
     out = capsys.readouterr().out
     assert "Headline" in out and "95% range" in out and "Legend" in out
+
+
+def test_the_confidence_title_says_if_the_provider_is_score_gated():
+    for rec, word in ((q(gated=True), "true"), (q(gated=False), "false"), (q(meta={}), "n/a")):
+        assert f"Confidence: a (score_gated {word})" in view(rec)[1]
+    assert "(score_gated n/a)" in view(load_record(OLD))[1]
+
+
+def test_the_legend_keeps_the_never_confident_rule_and_the_words_as_sent_caveat():
+    _, out = view(q())
+    assert "Never counted as confident" in out and "words the provider sent" in out
+    assert len(compare_view.CAVEATS) <= 5
+
+
+def test_the_legend_lists_only_terms_for_the_rows_shown():
+    assert "SUCCEEDED:" not in view(q())[1] and "False-answer rate:" not in view(rt())[1]
+    both = view(q(), rt())[1]
+    assert "SUCCEEDED:" in both and "False-answer rate:" in both
+
+
+def test_a_long_control_reason_does_not_widen_the_rate_column():
+    rec = rt()
+    cases = [replace(c, reason="no seed (no ingest identity)") if c.rule == "control" else c
+             for c in rec.cases]  # fmt: skip
+    _, out = view(q(), replace(rec, cases=cases))
+    lines = out.split("\nHeadline\n")[1].splitlines()
+    col = lines[1].index("95% range")
+    assert col - lines[1].index("rate") <= 12
+    declined = next(x for x in lines if x.startswith("Declined"))
+    assert declined[col - 1] == " " and declined[col] != " "
+    assert any(x.startswith("Control") and "no seed (no ingest identity)" in x for x in lines)
+
+
+def test_parts_splits_every_rate_form():
+    for k, n in ((0, 0), (5, 5), (0, 7), (1, 3)):
+        got = compare_view.parts(compare.rate(k, n))
+        assert got[2] == str(n) and "(" not in "".join(got) and "n=" not in "".join(got)
+    assert compare_view.parts("2, " + compare.rate(2, 4)) == ["2, 50.0%", "15.0-85.0", "4"]
+    assert compare_view.parts("n/a") == ["n/a", "", ""] and compare_view.parts("-") == ["-", "", ""]
+    assert compare_view.parts(compare.rate(0, 0)) == ["n/a", "", "0"]
+
+
+def test_the_readme_example_row_is_the_real_one():
+    row = " | ".join(compare_view.parts(compare.rate(90, 116)))
+    readme = (Path(__file__).parent.parent / "README.md").read_text()
+    assert f"| Correct (of answerable) | {row} |" in readme
+
+
+def test_the_results_template_has_every_headline_and_detail_row():
+    text = (Path(__file__).parent.parent / "docs" / "results-template.md").read_text()
+    labels = [label for _, label in compare_view.HEADLINE] + list(compare_view.QUALITY_DETAIL)
+    assert [x for x in labels if f"| {x}" not in text] == []

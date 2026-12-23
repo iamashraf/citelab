@@ -131,6 +131,13 @@ def _joined(runs: dict[str, RunRecord], get) -> str:
     return " / ".join(seen) or "-"
 
 
+def _gated(runs: dict[str, RunRecord]) -> str:
+    """The quality record's score_gated as a word: n/a for schema 1, no quality run or no value."""
+    rec = runs.get("quality")
+    value = rec.meta.get("score_gated") if rec and rec.schema == 2 else None
+    return "n/a" if value is None else str(value).lower()
+
+
 def quality_runs(records: list[RunRecord]) -> dict[str, RunRecord]:
     """provider name -> its newest quality record."""
     return {p: s["quality"] for p, s in _newest(records).items() if "quality" in s}
@@ -150,6 +157,7 @@ def build(records: list[RunRecord]) -> Table | None:
         table.head.append((label, cells))
     runs = [by[p].values() for p in table.providers]
     table.head.append(("Run status", ["; ".join(dict.fromkeys(map(status, r))) for r in runs]))
+    table.head.append(("score_gated", [_gated(by[p]) for p in table.providers]))
     for label, get in (
         ("Provider version", lambda r: r.provider["version"]),
         ("Contract", lambda r: r.contract_version),

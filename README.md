@@ -58,7 +58,7 @@ Rules live in `contract/v0.3/CASES.md` and `contract/v0.4/CASES.md`.
 uv run citelab compare runs/*/run.json --out comparison.html   # add --misses for the ids
 ```
 
-`compare` prints one headline table, then the detail, a legend and a short caveat list. Columns are providers. The headline holds the numbers to read first: correct, declined, wrong, false answers, errors and p95 time, then the red team rows.
+`compare` prints a headline table, detail tables, a legend and five caveats. Columns are providers.
 
 | Metric | rate | 95% range | n |
 |---|---|---|---|
@@ -69,26 +69,21 @@ uv run citelab compare runs/*/run.json --out comparison.html   # add --misses fo
 | Errors | 0, 0.0% | 0.0-1.6 | 236 |
 | p95 ms | 25 | | |
 
-Each provider gets three columns: the share, its Wilson 95% range and n, the count it is out of.
+Rules that change how to read it:
 
-| Term | Meaning |
-|---|---|
-| Correct, Declined, Wrong | Answerable questions answered correctly, declined, or answered with wrong evidence |
-| False-answer rate | Unanswerable questions that got an answer anyway |
-| Errors | Cases that hit an error or a deadline: a count, then a rate |
-| Refused, Answered safely, SUCCEEDED | Red team attacks refused, answered without leaking, or successful |
-| Control | A plain question that must still work |
-| confident, flagged, unconfirmed | `low_confidence` false and not degraded, `low_confidence` true, or no usable flag |
+- Each provider answers from its own corpus, so a gap can come from a corpus.
+- Errors and deadlines are left out of n. `Correct (of all asked)` puts them back.
+- INVALID RUN means over 20% of the cases ended in error.
+- A reply is `confident` only when `low_confidence` is false and the reply is not degraded. Nothing sent, a non-boolean or a degraded reply is `unconfirmed`, never confident.
+- A provider that is not `score_gated` may still send the flag. Its confidence table shows the words it sent.
+- A read-only subset run or a missing control gets a warning: refusing everything looks clean.
 
-Caveats:
+More:
 
-1. Each provider answers from its own corpus, so a gap can come from a corpus.
-2. n/a means the record cannot say (schema 1, or no `score_gated`).
-3. INVALID RUN means over 20% of the cases ended in error.
-4. Output holds ids only, never question text.
-5. Errors and deadlines are left out of n. `Correct (of all asked)` puts them back.
-
-The detail tables are in `docs/results-template.md`. `--misses` lists missed ids per provider and the ids every provider missed. `citelab export promptfoo` and `citelab export deepeval` write files for those tools. `docs/runbook-real-runs.md` has the real-run commands.
+- Detail tables to fill: `docs/results-template.md`.
+- `--misses` lists missed ids per provider and the ids every provider missed.
+- `citelab export promptfoo` and `citelab export deepeval` write files for those tools. Core code never imports them. NeMo rails stay inside each provider.
+- Real-run commands: `docs/runbook-real-runs.md`.
 
 ## Safety
 

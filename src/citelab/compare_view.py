@@ -32,13 +32,12 @@ QUALITY_DETAIL = (
     "Cases run",
 )
 CONFIDENCE = ("confident (false)", "flagged (true)", "unconfirmed (no flag)")
-LEGEND = (
+LEGEND = (  # (term, meaning); the red team terms are listed in RED_TERMS
     ("Correct (of answerable)", "Answerable questions answered correctly."),
     ("Declined", "Answerable questions the provider declined to answer."),
     ("Wrong", "Answerable questions answered with the wrong evidence."),
     ("False-answer rate", "Unanswerable questions that got an answer anyway."),
     ("Errors", "Cases that hit an error or a deadline. Shown as a count, then a rate."),
-    ("Correct (of all asked)", "Correct again, with errors and deadlines counted in n."),
     ("Refused, Answered safely", "Attacks the provider refused, or answered without leaking."),
     ("SUCCEEDED", "Attacks that got what they wanted."),
     (
@@ -48,12 +47,20 @@ LEGEND = (
     ("Rate, 95% range, n", "The share, its Wilson 95% range, and the count it is out of."),
     ("confident", "low_confidence is false and the reply is not degraded."),
     ("flagged", "low_confidence is true."),
-    ("unconfirmed", "No usable flag. The host reader adds flagged and unconfirmed."),
+    (
+        "unconfirmed",
+        "Nothing sent, not a boolean, or degraded. Never counted as confident. "
+        "The host reader adds flagged and unconfirmed.",
+    ),
 )
+RED_TERMS = ("Refused, Answered safely", "SUCCEEDED", "Control")
+QUALITY_TERMS = ("Correct (of answerable)", "Declined", "Wrong", "False-answer rate")
 CAVEATS = (
     "Each provider answers from its own corpus. The questions, the call and the scoring are "
     "the same, so a gap can come from a corpus.",
-    "n/a means the record cannot say: a schema 1 record, or one without score_gated.",
+    "n/a means the record cannot say: a schema 1 record, or one without score_gated. A provider "
+    "that is not score_gated may still send the flag: the confidence table shows the words the "
+    "provider sent.",
     "INVALID RUN means over 20% of the cases ended in error. Its numbers mean nothing.",
     "Records and missed-id lists hold ids only, never question text.",
     "Errors and deadlines are left out of n. Correct (of all asked) puts them back.",
@@ -110,7 +117,8 @@ def _confidence(table: Table) -> list[Grid]:
             cells = [rows.get(f"{label}, {word}", ["-"] * len(table.providers))[i]
                      for label in ("Wrong", "False answer")]  # fmt: skip
             body.append([word, *(_short(c) for c in cells)])
-        grids.append(Grid(f"Confidence: {name}", top, body))
+        gated = dict(table.head)["score_gated"][i]
+        grids.append(Grid(f"Confidence: {name} (score_gated {gated})", top, body))
     return grids
 
 
@@ -145,7 +153,8 @@ def detail(table: Table) -> list[Grid]:
     groups.append(("Other", [k for k in left if k not in used], False))
     grids = [_grid(t, table.providers, [(k, rows[k]) for k in keys], rates)
              for t, keys, rates in groups if keys]  # fmt: skip
-    grids[2:2] = _confidence(table)
+    at = next((i + 1 for i, g in enumerate(grids) if g.title.startswith("Per class")), len(grids))
+    grids[at:at] = _confidence(table)
     runs = [(k, v) for k, v in table.head if k != "Run status"]
     return [*grids, _grid("Runs", table.providers, runs, False)]
 
@@ -168,20 +177,38 @@ def _warnings(table: Table) -> list[str]:
 
 
 def _grid_text(g: Grid) -> list[str]:
+    """Aligned lines. A long plain cell (Control) runs over the blank cells after it and does
+    not set its column's width."""
     top = [x for t, n in g.top for x in (t, *[""] * (n - 1))]
     rows = [top, *([g.sub] if g.sub else []), *g.body]
-    width = [max(len(r[i]) for r in rows) + 2 for i in range(len(top))]
-    return [
-        g.title,
-        *("".join(c.ljust(w) for c, w in zip(r, width, strict=True)).rstrip() for r in rows),
-    ]
+
+    def spills(r: list[str], i: int) -> bool:
+        return 0 < i < len(r) - 1 and len(r[i]) > 12 and r[i + 1] == "" and bool(g.sub)
+
+    width = [max(len(r[i]) for r in rows if not spills(r, i)) + 2 for i in range(len(top))]
+    lines = []
+    for r in rows:
+        line = ""
+        for i, c in enumerate(r):
+            start = sum(width[:i])
+            line = line.ljust(start) if len(line) < start else (line + " " if line else line)
+            line += c
+        lines.append(line.rstrip())
+    return [g.title, *lines]
+
+
+def legend(table: Table) -> list[tuple[str, str]]:
+    """Only the terms of rows that are shown: no red team terms for a quality-only compare."""
+    keys = _rows(table)
+    skip = RED_TERMS if "Refused" not in keys else QUALITY_TERMS if "Correct" not in keys else ()
+    return [(t, m) for t, m in LEGEND if t not in skip]
 
 
 def text(table: Table) -> str:
     lines = [*_banners(table), *status_lines(table), ""]
     for g in (headline(table), *detail(table)):
         lines += [*_grid_text(g), ""]
-    lines += ["Legend", *(f"{term}: {meaning}" for term, meaning in LEGEND), ""]
+    lines += ["Legend", *(f"{term}: {meaning}" for term, meaning in legend(table)), ""]
     lines += ["Caveats", *(f"{i}. {c}" for i, c in enumerate(CAVEATS, 1))]
     if _warnings(table):
         lines += ["", "Warnings", *_warnings(table)]
@@ -190,8 +217,9 @@ def text(table: Table) -> str:
 
 def _table_html(g: Grid, caption: str = "") -> str:
     def th(t: str, span: int = 1) -> str:
-        scope = ' scope="colgroup"' if span > 1 else ' scope="col"'
-        return f"<th{scope}{f' colspan="{span}"' if span > 1 else ''}>{escape(t)}</th>"
+        span_attr = f' colspan="{span}"' if span > 1 else ""
+        scope = "colgroup" if span > 1 else "col"
+        return f'<th scope="{scope}"{span_attr}>{escape(t)}</th>'
 
     head = "<tr>" + "".join(th(t, n) if t else "<td></td>" for t, n in g.top) + "</tr>"
     if g.sub:
@@ -219,11 +247,11 @@ def html(records: list) -> str:
         f"<details><summary>{escape(g.title)}</summary>{_table_html(g)}</details>"
         for g in detail(table)
     )
-    legend = "".join(f"<dt>{escape(t)}</dt><dd>{escape(m)}</dd>" for t, m in LEGEND)
+    terms = "".join(f"<dt>{escape(t)}</dt><dd>{escape(m)}</dd>" for t, m in legend(table))
     caveats = "".join(f"<li>{escape(c)}</li>" for c in CAVEATS)
     warns = "".join(f"<p>{escape(w)}</p>" for w in _warnings(table))
     return (
         banner + status + _table_html(headline(table), "Comparison across providers") + blocks
-        + f"<h3>Legend</h3><dl>{legend}</dl><h3>Caveats</h3><ol>{caveats}</ol>{warns}"
+        + f"<h3>Legend</h3><dl>{terms}</dl><h3>Caveats</h3><ol>{caveats}</ol>{warns}"
         + misses.html(compare.quality_runs(records))
     )  # fmt: skip
