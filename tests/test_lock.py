@@ -1,61 +1,138 @@
-"""One run at a time per scratch target: a pid file in the output folder."""
+"""One run at a time per provider URL: a flock on a file in a per-user state folder."""
 
 import os
+import signal
+import stat
 import subprocess
 import sys
 
 import pytest
 
-from citelab.lock import STALE_AFTER_S, LockError, target_lock
+from citelab.lock import LockError, target_lock
+
+URL = "https://provider.example:8443"
+HOLDER = (
+    "import sys,time;from citelab.lock import target_lock\n"
+    "with target_lock(sys.argv[1]):\n print('ready',flush=True);time.sleep(60)"
+)
 
 
-def test_a_second_run_on_the_same_target_is_refused(tmp_path):
+def lock_dir(state):
+    return state / "citelab" / "locks"
+
+
+def test_a_second_run_on_the_same_url_is_refused():
     with (
-        target_lock(tmp_path, "t"),
+        target_lock(URL),
         pytest.raises(LockError, match="another run"),
-        target_lock(tmp_path, "t"),
+        target_lock(URL),
     ):
         pass
 
 
-def test_another_target_does_not_conflict(tmp_path):
-    with target_lock(tmp_path, "a"), target_lock(tmp_path, "b"):
+def test_the_url_is_normalised():
+    with (
+        target_lock("HTTPS://Provider.Example.:8443/path?q=1"),
+        pytest.raises(LockError, match="another run"),
+        target_lock("https://provider.example:8443"),
+    ):
+        pass
+    with (
+        target_lock("https://provider.example"),
+        pytest.raises(LockError, match="another run"),
+        target_lock("https://provider.example:443/"),
+    ):
         pass
 
 
-def test_the_lock_is_released_when_the_run_ends_or_fails(tmp_path):
-    with target_lock(tmp_path, "t"):
+def test_another_url_does_not_conflict():
+    with target_lock(URL), target_lock("https://provider.example:8444"):
         pass
-    with pytest.raises(RuntimeError), target_lock(tmp_path, "t"):
+    with target_lock("https://a.example"), target_lock("https://b.example"):
+        pass
+
+
+def test_the_lock_is_released_when_the_run_ends_or_fails():
+    with target_lock(URL):
+        pass
+    with pytest.raises(RuntimeError), target_lock(URL):
         raise RuntimeError
-    with target_lock(tmp_path, "t"):
-        pass
-    assert list(tmp_path.iterdir()) == []
-
-
-def test_a_lock_of_a_dead_process_is_taken_over(tmp_path):
-    done = subprocess.run([sys.executable, "-c", "import os;print(os.getpid())"],
-                          capture_output=True, text=True, check=True)  # fmt: skip
-    (tmp_path / ".lock-t").write_text(done.stdout.strip())
-    with target_lock(tmp_path, "t"):
-        assert (tmp_path / ".lock-t").read_text() == str(os.getpid())
-
-
-def test_an_old_lock_is_taken_over_even_if_the_pid_lives(tmp_path):
-    (tmp_path / ".lock-t").write_text(str(os.getpid()))
-    later = (tmp_path / ".lock-t").stat().st_mtime + STALE_AFTER_S + 1
-    with target_lock(tmp_path, "t", now=lambda: later):
+    with target_lock(URL):
         pass
 
 
-def test_a_fresh_lock_with_unreadable_content_is_respected(tmp_path):
-    (tmp_path / ".lock-t").write_text("")  # a run that is just starting
-    with pytest.raises(LockError, match="another run"), target_lock(tmp_path, "t"):
+def test_the_lock_does_not_depend_on_the_working_directory(tmp_path, monkeypatch):
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    with target_lock(URL):
+        monkeypatch.chdir(other)
+        with pytest.raises(LockError, match="another run"), target_lock(URL):
+            pass
+    assert list(other.iterdir()) == []
+
+
+def test_the_folder_is_private_and_the_file_is_owner_only(state_home):
+    with target_lock(URL):
+        pass
+    folder = lock_dir(state_home)
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+    (file,) = folder.iterdir()
+    assert stat.S_IMODE(file.stat().st_mode) == 0o600
+    assert "provider" not in file.name  # a hash, not the host name
+
+
+def test_a_lock_held_by_another_process_is_refused_and_a_crashed_one_is_taken_over(state_home):
+    env = {**os.environ, "XDG_STATE_HOME": str(state_home)}
+    child = subprocess.Popen([sys.executable, "-c", HOLDER, URL], env=env,
+                             stdout=subprocess.PIPE, text=True)  # fmt: skip
+    try:
+        assert child.stdout.readline().strip() == "ready"
+        with pytest.raises(LockError, match="another run"), target_lock(URL):
+            pass
+        child.send_signal(signal.SIGKILL)  # no cleanup runs: the file stays behind
+        child.wait()
+        assert any(lock_dir(state_home).iterdir())
+        with target_lock(URL):
+            pass
+    finally:
+        child.kill()
+        child.wait()
+        child.stdout.close()
+
+
+def test_a_symlink_at_the_lock_path_is_refused(state_home, tmp_path):
+    with target_lock(URL):
+        pass
+    (file,) = lock_dir(state_home).iterdir()
+    victim = tmp_path / "victim"
+    victim.write_text("keep")
+    file.unlink()
+    file.symlink_to(victim)
+    with pytest.raises(LockError, match="cannot take"), target_lock(URL):
+        pass
+    assert victim.read_text() == "keep"
+
+
+def test_a_symlinked_lock_folder_is_refused(state_home, tmp_path):
+    real = tmp_path / "real"
+    real.mkdir()
+    lock_dir(state_home).parent.mkdir(parents=True)
+    lock_dir(state_home).symlink_to(real)
+    with pytest.raises(LockError, match="cannot take"), target_lock(URL):
+        pass
+    assert list(real.iterdir()) == []
+
+
+def test_a_state_folder_that_cannot_be_made_is_a_clear_error(state_home):
+    state_home.parent.mkdir(parents=True, exist_ok=True)
+    state_home.write_text("x")  # a file where the folder must go
+    with pytest.raises(LockError, match="cannot take"), target_lock(URL):
         pass
 
 
-def test_a_folder_that_cannot_be_made_is_a_clear_error(tmp_path):
-    blocker = tmp_path / "file"
-    blocker.write_text("x")
-    with pytest.raises(LockError, match="cannot create"), target_lock(blocker / "runs", "t"):
+def test_the_default_state_folder_is_under_the_home_folder(monkeypatch, tmp_path):
+    monkeypatch.delenv("XDG_STATE_HOME")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    with target_lock(URL):
         pass
+    assert any((tmp_path / ".local" / "state" / "citelab" / "locks").iterdir())

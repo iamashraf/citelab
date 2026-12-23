@@ -5,6 +5,14 @@ from pki import Pki, make_pki
 from support import Identities, make_identities
 
 
+@pytest.fixture(autouse=True)
+def state_home(tmp_path, monkeypatch):
+    """Lock files live in a per-user state folder: keep every test out of the real one."""
+    home = tmp_path / "state-home"
+    monkeypatch.setenv("XDG_STATE_HOME", str(home))
+    return home
+
+
 @pytest.fixture(scope="session")
 def pki(tmp_path_factory: pytest.TempPathFactory) -> Pki:
     """A scratch PKI made once per run in a tmp dir: a good CA, a stranger CA, and certs."""

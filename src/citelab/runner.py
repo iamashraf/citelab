@@ -145,8 +145,8 @@ def run_suite(
     options: RunOptions,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> tuple[RunRecord, Path]:
-    """A scratch target takes one run at a time: a second run is refused before any request."""
-    with target_lock(options.out_dir, target.name) if target.scratch else nullcontext():
+    """A scratch provider takes one run at a time, whatever --out says."""
+    with target_lock(target.url) if target.scratch else nullcontext():
         return _run_suite(target, options, clock)
 
 

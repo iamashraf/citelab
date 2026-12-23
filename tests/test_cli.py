@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from citelab.cli import main
+from citelab.config import load_target
 from citelab.fake import FakeProvider
 from citelab.lock import target_lock
 from citelab.suites.base import Case, fail
@@ -160,10 +161,29 @@ def test_an_output_folder_that_cannot_be_made_exits_two(suite, config, tmp_path,
 
 def test_a_second_run_on_one_scratch_target_exits_two(suite, config, tmp_path, capsys):
     cfg = config()
-    with target_lock(tmp_path / "runs", "fake"):
+    with target_lock(load_target(cfg).url):
         assert run(cfg, tmp_path / "runs") == 2
     assert "another run" in capsys.readouterr().err
     assert run(cfg, tmp_path / "runs") == 0  # the lock is gone with the first run
+
+
+def test_runs_with_another_out_and_working_directory_are_still_refused(
+    suite, config, tmp_path, monkeypatch, capsys
+):
+    cfg = config()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    with target_lock(load_target(cfg).url):
+        monkeypatch.chdir(elsewhere)
+        assert run(cfg, tmp_path / "other-out") == 2
+    assert "another run" in capsys.readouterr().err
+    assert not (tmp_path / "other-out").exists()
+
+
+def test_two_scratch_targets_with_different_urls_run_in_parallel(suite, config, tmp_path):
+    one, two = config("one"), config("two")
+    with target_lock(load_target(one).url):
+        assert run(two, tmp_path / "runs") == 0
 
 
 def test_report_replaces_the_scorecard_whole_or_not_at_all(suite, config, tmp_path, monkeypatch):
