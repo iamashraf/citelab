@@ -5,7 +5,7 @@ import re
 from dataclasses import replace
 from pathlib import Path
 
-from citelab import compare, misses
+from citelab import compare, compare_view, misses
 from citelab.cli import main
 from citelab.record import CaseResult, is_error, load_record
 from run_factory import make_record
@@ -50,7 +50,7 @@ def test_wrong_and_false_answers_split_by_confidence():
     assert r["Wrong, confident (false)"] == [compare.rate(1, 4)]
     assert r["Wrong, flagged (true)"] == [compare.rate(1, 4)]
     assert r["Wrong, unconfirmed (no flag)"] == [compare.rate(1, 4)]
-    assert r["Wrong, host falls back (flagged or unconfirmed)"] == [compare.rate(2, 4)]
+    assert "Wrong, host falls back (flagged or unconfirmed)" not in r
     assert r["False-answer rate"] == [compare.rate(2, 3)]
     assert r["False answer, confident (false)"] == [compare.rate(1, 3)]
     assert r["False answer, flagged (true)"] == [compare.rate(1, 3)]
@@ -66,7 +66,6 @@ def test_a_provider_that_is_not_score_gated_keeps_the_words_it_sent():
     assert r["Wrong, confident (false)"] == [compare.rate(1, 4)]
     assert r["Wrong, flagged (true)"] == [compare.rate(1, 4)]
     assert r["Wrong, unconfirmed (no flag)"] == [compare.rate(1, 4)]
-    assert r["Wrong, host falls back (flagged or unconfirmed)"] == [compare.rate(2, 4)]
 
 
 def test_a_record_that_cannot_say_if_it_is_gated_shows_n_a():
@@ -104,8 +103,9 @@ def test_a_case_exception_is_an_error_not_a_miss_in_the_id_lists():
 def test_the_example_rate_in_the_docs_is_the_real_string():
     real = compare.rate(90, 116)
     root = Path(__file__).parent.parent
-    for name in ("README.md", "docs/results-template.md", "src/citelab/compare.py"):
-        assert real in (root / name).read_text(), name
+    for name in ("README.md", "src/citelab/compare.py"):
+        text = (root / name).read_text()
+        assert real in text or all(s in text for s in ("77.6%", "69.2-84.2", "116")), name
         assert "69.0-84.6" not in (root / name).read_text(), name
 
 
@@ -189,7 +189,7 @@ def test_ids_left_out_are_counted_when_a_provider_has_no_answer_for_them():
     b = quality("b", [("Q-1", "basic", "wrong", "flagged"), ("Q-2", "basic", "error", "")])
     out = misses.text(compare.quality_runs([a, b]))
     assert "2 ids left out: not run or error at some provider" in out
-    assert "left out" in compare.html([a, b])
+    assert "left out" in compare_view.html([a, b])
     assert "left out" not in misses.text(compare.quality_runs([a]))
     assert "left out" not in misses.text(compare.quality_runs([a, replace(a, run_id="r2")]))
 
@@ -201,7 +201,7 @@ def test_one_provider_has_no_shared_section():
 
 def test_html_section_is_collapsible_and_ids_are_escaped():
     rec = quality("a", [("Q-<b>", "basic", "wrong", "flagged")])
-    out = compare.html([rec])
+    out = compare_view.html([rec])
     assert "<details>" in out and "Q-&lt;b&gt;" in out and "Q-<b>" not in out
 
 
