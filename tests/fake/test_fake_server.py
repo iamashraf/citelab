@@ -143,6 +143,12 @@ def test_tls_12_is_refused(env, pki, ids, tls_max):
         old.get("/v1/capabilities")
 
 
+def test_a_defect_does_not_change_the_shared_tls_context(make_env):
+    e = make_env(defects=["no_client_cert_ok"])
+    assert e.anon.get("/v1/capabilities").status == 200
+    assert e.p._server.ctx.verify_mode == ssl.CERT_REQUIRED
+
+
 def test_no_client_certificate_is_refused(env):
     # TLS 1.3 completes the client side first: the refusal shows on the first request
     with pytest.raises(OSError):

@@ -154,3 +154,14 @@ def test_parse_put_hash_matches_docspec():
     assert parsed.record_sha256 == spec.record_sha256() and re.fullmatch(
         "[0-9a-f]{64}", parsed.content_sha256
     )
+
+
+def test_store_prunes_finished_async_timers():
+    store = Store(Settings(ingest_async=True))
+    for name in ("a", "b", "c"):
+        put_for(store, doc(name))
+    for timer in list(store._timers):
+        timer.join(10)
+    put_for(store, doc("d"))
+    assert len(store._timers) == 1
+    store.close()

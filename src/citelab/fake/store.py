@@ -128,6 +128,7 @@ class Store:
         if "async_never_indexed" not in d and not self._closed:
             timer = threading.Timer(ASYNC_DELAY_S, self._finalize, args=(rec, d))
             timer.daemon = True
+            self._timers = [t for t in self._timers if t.is_alive()]
             self._timers.append(timer)
             timer.start()
         return rec

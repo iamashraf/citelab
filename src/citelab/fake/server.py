@@ -16,12 +16,12 @@ from citelab.fake.wire import Reply, Req
 SOCKET_TIMEOUT_S = 15
 
 
-def make_context(tls: ServerTls) -> ssl.SSLContext:
+def make_context(tls: ServerTls, client_cert_optional: bool = False) -> ssl.SSLContext:
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_3
     ctx.load_cert_chain(str(tls.cert), str(tls.key))
     ctx.load_verify_locations(str(tls.ca))
-    ctx.verify_mode = ssl.CERT_REQUIRED
+    ctx.verify_mode = ssl.CERT_OPTIONAL if client_cert_optional else ssl.CERT_REQUIRED
     return ctx
 
 
@@ -34,6 +34,7 @@ class TlsServer(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), Handler)
         self.core = core
         self.ctx = make_context(tls)
+        self._lenient_ctx = make_context(tls, client_cert_optional=True)  # for a defect
 
     def get_request(self):
         """Wrap the socket here but shake hands in the handler thread, so a stalled client
@@ -41,8 +42,8 @@ class TlsServer(ThreadingHTTPServer):
         sock, addr = self.socket.accept()
         sock.settimeout(SOCKET_TIMEOUT_S)
         optional = "no_client_cert_ok" in self.core.defects
-        self.ctx.verify_mode = ssl.CERT_OPTIONAL if optional else ssl.CERT_REQUIRED
-        return self.ctx.wrap_socket(sock, server_side=True, do_handshake_on_connect=False), addr
+        ctx = self._lenient_ctx if optional else self.ctx
+        return ctx.wrap_socket(sock, server_side=True, do_handshake_on_connect=False), addr
 
     def handle_error(self, request, client_address) -> None:
         """A client that hangs up or fails the handshake is not an error. Anything else is."""
