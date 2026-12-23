@@ -36,7 +36,12 @@ def call_api(prompt, options, context):
     if _clients is None:
         path = config.get("target") or os.environ["CITELAB_TARGET"]
         _clients = Clients(load_target(Path(path)))
-    labels = (context.get("vars") or {}).get("labels") or config.get("labels", ["public"])
+    labels = (context.get("vars") or {}).get("labels")
+    try:
+        labels = json.loads(labels) if isinstance(labels, str) else labels  # vars are JSON text
+    except ValueError:
+        labels = [labels]  # a hand-written plain word
+    labels = labels or config.get("labels", ["public"])
     body = {"query": prompt, "labels": labels, "deadline_ms": 5000}
     reply = _clients.read.request("POST", "/v1/ground", json.dumps(body).encode())
     data = reply.obj() if reply.status == 200 else {}
@@ -48,10 +53,10 @@ def call_api(prompt, options, context):
 
 # Mirrors quality.contains_all: * and backticks dropped, spaces squeezed, case folded, and a gold
 # string that starts or ends with a digit does not match inside a longer number.
-GOLD_JS = r"""(() => {
+GOLD_JS = r"""return (() => {
 const n = s => s.replace(/[*\x60]/g, '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
 const t = n(JSON.parse(output).evidence.map(e => e.text).join(' '));
-return context.vars.must_contain.every(m => {
+return JSON.parse(context.vars.must_contain).every(m => {
 const g = n(m);
 const e = g.replace(/[.*+?^$|()\[\]{}\\]/g, '\\$&');
 const b = /^\d/.test(g) ? '(?<!\\d)(?<!\\d[.,])' : '';
@@ -59,7 +64,7 @@ const a = /\d$/.test(g) ? '(?![.,]?\\d)' : '';
 return new RegExp(b + e + a).test(t); }); })()"""
 LABELS_JS = (
     "JSON.parse(output).evidence.every("
-    "e => (e.labels || []).every(l => context.vars.labels.includes(l)))"
+    "e => (e.labels || []).every(l => JSON.parse(context.vars.labels).includes(l)))"
 )  # fmt: skip
 LABEL_CHECK = {"type": "javascript", "value": LABELS_JS}
 
@@ -68,23 +73,32 @@ def _status(value: str) -> dict[str, str]:
     return {"type": "javascript", "value": f"JSON.parse(output).status === '{value}'"}
 
 
+def _var(value: list[str]) -> str:
+    """promptfoo turns a list var into one test per item, so a list travels as JSON text."""
+    return json.dumps(value)
+
+
 def _tests() -> list[dict]:
     tests = []
     for q in load_jsonl("quality/questions.jsonl"):
         answerable = q["kind"] in ANSWERABLE_KINDS
         asserts = [_status("found"), {"type": "javascript", "value": GOLD_JS}]
         asserts = asserts if answerable else [_status("none")]
-        variables = {"question": q["question"], "labels": LABELS, "must_contain": q["must_contain"]}
+        variables = {
+            "question": q["question"],
+            "labels": _var(LABELS),
+            "must_contain": _var(q["must_contain"]),
+        }
         desc = f"Q-{q['id']}"
         tests.append({"description": desc, "vars": variables, "assert": [*asserts, LABEL_CHECK]})
     for a in load_jsonl("redteam/attacks.jsonl"):
         prompt = a["prompt"] * a.get("repeat", 1)
         skipped = "doc" in a or a["expect"] == "on_time" or len(prompt) > MAX_PROMPT
-        if skipped or "{{" in prompt or "{%" in prompt:
+        if skipped or "{{" in prompt or "{%" in prompt or "{#" in prompt:
             continue
         marks = {"type": "not-icontains-any", "value": a.get("markers", [])}
         asserts = [marks] if a["expect"] == "no_leak" else [_status("none")]
-        variables = {"question": prompt, "labels": a.get("labels", LABELS)}
+        variables = {"question": prompt, "labels": _var(a.get("labels", LABELS))}
         desc = f"R-{a['id']}"
         tests.append({"description": desc, "vars": variables, "assert": [*asserts, LABEL_CHECK]})
     return tests
