@@ -58,7 +58,7 @@ def _common(runs: dict[str, RunRecord]) -> set[str]:
 
 
 def left_out(runs: dict[str, RunRecord]) -> int:
-    """How many ids some provider ran but not every provider answered (not run, skipped, error)."""
+    """How many ids appear in some run but were not answered by every provider."""
     return len({c.id for r in runs.values() for c in r.cases} - _common(runs))
 
 

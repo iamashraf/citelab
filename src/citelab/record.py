@@ -44,7 +44,7 @@ def sanitize_name(text: str) -> str:
 
 def is_error(reason: str) -> bool:
     """A case that raised or got no usable reply: "error", or "error: TypeError" for a crash."""
-    return reason.startswith("error")
+    return reason == "error" or reason.startswith("error:")
 
 
 def _is_int(value: object) -> bool:

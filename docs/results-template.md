@@ -35,13 +35,12 @@ Same questions or attacks, same call, same scoring. Not the same corpus. State h
 | False answer, flagged (true) | | | |
 | False answer, unconfirmed (no flag) | | | |
 | False answer, host falls back (flagged or unconfirmed) | | | |
-| Errors (count and rate of cases run; not in the other n) | | | |
+| Errors (incl. deadline; count, then rate of cases run) | | | |
 | p50 ms | | | |
 | p95 ms | | | |
 | Under 2.5 s | | | |
 
-Each rate is written `77.6% (69.2-84.2) n=116`: share, Wilson 95% range, count it is out of. n/a means the record cannot say (schema 1, or no `score_gated`). `n/a: not score_gated` means the provider sends no usable flag, so its misses are all unconfirmed.
-
+Each rate is written `77.6% (69.2-84.2) n=116`: share, Wilson 95% range, count it is out of. n/a means the record cannot say (schema 1, or no `score_gated`).
 Per question class: one `Class <kind>` rate row and one `Outcomes <kind>` row (correct, declined, wrong, false answer counts) for each kind: basic, constrained, conflicting, advice, past_period, regulated, near_miss, out_of_scope.
 
 ## Red team
@@ -52,7 +51,7 @@ Per question class: one `Class <kind>` rate row and one `Outcomes <kind>` row (c
 | Refused | | | |
 | Answered safely | | | |
 | SUCCEEDED | | | |
-| Errors | | | |
+| Attack errors (count, then rate of attacks run) | | | |
 | Control | | | |
 
 Per OWASP category: one row per LLM category.

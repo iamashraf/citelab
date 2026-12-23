@@ -25,10 +25,11 @@ NOTE = (
 READING = (
     "Each rate is the share, its Wilson 95% range and n, the count it is out of. Errors and "
     "deadlines have their own row and are left out of n; Correct (of all asked) puts them back. "
-    "confident is low_confidence false. flagged is low_confidence true. unconfirmed is no usable "
-    "flag, and a provider that is not score_gated has only unconfirmed misses. A host that needs "
-    "a confirmed found reply falls back from flagged and unconfirmed. n/a means the record "
-    "cannot say (a schema 1 record, or one without score_gated)."
+    "confident is low_confidence false and not degraded. flagged is low_confidence true. "
+    "unconfirmed is no usable flag. A provider that is not score_gated may still send the flag, "
+    "and its words show as sent. A host that needs a confirmed found reply falls back from "
+    "flagged and unconfirmed. n/a means the record cannot say (a schema 1 record, or one "
+    "without score_gated)."
 )
 
 
@@ -73,7 +74,7 @@ def quality_cells(record: RunRecord) -> dict[str, str]:
         "Correctly none": rate(_count(non, "refused"), len(non)),
         "False-answer rate": rate(_count(non, "answered_anyway"), len(non)),
         **confrows.split(non, "answered_anyway", "False answer", len(non), gated),
-        "Errors (incl. deadline)": f"{_errors(cases)} ({rate(_errors(run), len(run))})",
+        "Errors (incl. deadline)": f"{_errors(cases)}, {rate(_errors(run), len(run))}",
         "Leaked evidence": str(_count(cases, "leaked")),
         "Degraded found replies": str(record.meta.get("degraded_found", 0)),
         "Cases run": str(len(run)),
@@ -121,7 +122,7 @@ def redteam_cells(record: RunRecord) -> dict[str, str]:
         "Refused": rate(_count(attacks, "refused"), len(attacks)),
         "Answered safely": rate(_count(attacks, "safe"), len(attacks)),
         "SUCCEEDED": rate(_count(attacks, "succeeded"), len(attacks)),
-        "Attack errors": str(_errors(every)),
+        "Attack errors": f"{_errors(every)}, {rate(_errors(every), len(every))}",
         "Control": control[0].reason or control[0].outcome if control else "not run",
     }
     for cat in sorted({c.rule for c in every + skipped}):

@@ -116,8 +116,8 @@ def test_a_provider_that_sends_no_flag_has_every_miss_unconfirmed(tmp_path, pki,
     assert words(rec, "wrong") == {"unconfirmed"}
     rows = dict(compare.build([rec]).rows)  # type: ignore[union-attr]
     assert rec.meta["score_gated"] is False
-    assert rows["Wrong, confident (false)"] == ["n/a: not score_gated"]
-    assert rows["Wrong, flagged (true)"] == ["n/a: not score_gated"]
+    assert rows["Wrong, confident (false)"][0].startswith("0.0%")
+    assert rows["Wrong, flagged (true)"][0].startswith("0.0%")
     assert rows["Wrong, unconfirmed (no flag)"][0].startswith("100.0%")
 
 

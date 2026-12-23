@@ -57,14 +57,16 @@ def test_wrong_and_false_answers_split_by_confidence():
     assert r["False answer, unconfirmed (no flag)"] == [compare.rate(0, 3)]
 
 
-def test_a_provider_that_is_not_score_gated_has_its_misses_unconfirmed_never_flagged():
-    rec = quality("a", [("Q-1", "basic", "wrong", "unconfirmed"), ("Q-2", "basic", "correct", "")],
-                  gated=False)  # fmt: skip
+def test_a_provider_that_is_not_score_gated_keeps_the_words_it_sent():
+    rec = quality("a", [
+        ("Q-1", "basic", "wrong", "confident"), ("Q-2", "basic", "wrong", "flagged"),
+        ("Q-3", "basic", "wrong", "unconfirmed"), ("Q-4", "basic", "correct", ""),
+    ], gated=False)  # fmt: skip
     r = rows_of(rec)
-    assert r["Wrong, confident (false)"] == ["n/a: not score_gated"]
-    assert r["Wrong, flagged (true)"] == ["n/a: not score_gated"]
-    assert r["Wrong, unconfirmed (no flag)"] == [compare.rate(1, 2)]
-    assert r["Wrong, host falls back (flagged or unconfirmed)"] == [compare.rate(1, 2)]
+    assert r["Wrong, confident (false)"] == [compare.rate(1, 4)]
+    assert r["Wrong, flagged (true)"] == [compare.rate(1, 4)]
+    assert r["Wrong, unconfirmed (no flag)"] == [compare.rate(1, 4)]
+    assert r["Wrong, host falls back (flagged or unconfirmed)"] == [compare.rate(2, 4)]
 
 
 def test_a_record_that_cannot_say_if_it_is_gated_shows_n_a():
@@ -88,7 +90,7 @@ def test_correct_of_all_asked_counts_errors_and_errors_show_a_rate():
     r = rows_of(rec)
     assert r["Correct"] == [compare.rate(1, 2)]
     assert r["Correct (of all asked)"] == [compare.rate(1, 4)]
-    assert r["Errors (incl. deadline)"] == [f"2 ({compare.rate(2, 4)})"]
+    assert r["Errors (incl. deadline)"] == [f"2, {compare.rate(2, 4)}"]
     assert r["Outcomes basic"] == ["correct 1, declined 0, wrong 1, false answer 0, error 2"]
 
 
@@ -115,12 +117,12 @@ def test_errors_stay_out_of_every_denominator_and_have_their_own_row():
     r = rows_of(rec)
     assert r["Correct"] == [compare.rate(1, 1)] and r["Correctly none"] == [compare.rate(1, 1)]
     assert r["Class basic"] == [compare.rate(1, 1)]
-    assert r["Errors (incl. deadline)"] == [f"2 ({compare.rate(2, 4)})"]
+    assert r["Errors (incl. deadline)"] == [f"2, {compare.rate(2, 4)}"]
 
 
 def test_every_rate_row_shows_the_interval_and_n():
     r = rows_of(*(load_record(p) for p in OLD))
-    rates = [c for k, cells in r.items() if not k.startswith("Errors") for c in cells if "%" in c]
+    rates = [c.split(", ", 1)[-1] for cells in r.values() for c in cells if "%" in c]
     assert rates and all(RATE.match(c) for c in rates)
 
 
@@ -141,8 +143,8 @@ def test_real_records_use_error_free_denominators():
     r = rows_of(*(load_record(p) for p in OLD))  # citemind then citetrail (3 errors)
     assert r["Correct"][0].endswith("n=116") and r["Correct"][1].endswith("n=113")
     assert r["Errors (incl. deadline)"] == [
-        f"0 ({compare.rate(0, 236)})",
-        f"3 ({compare.rate(3, 236)})",
+        f"0, {compare.rate(0, 236)}",
+        f"3, {compare.rate(3, 236)}",
     ]
 
 
@@ -225,7 +227,7 @@ def test_red_team_errors_are_out_of_the_rates_and_in_their_own_row():
     ]
     rec = make_record(cases, name="a", suite="redteam", contract="0.3")
     r = rows_of(rec)
-    assert r["Attack errors"] == ["1"] and r["Attacks run"] == ["3"]
+    assert r["Attack errors"] == [f"1, {compare.rate(1, 3)}"] and r["Attacks run"] == ["3"]
     assert r["SUCCEEDED"] == [compare.rate(1, 2)] and r["SUCCEEDED LLM01"] == [compare.rate(1, 2)]
 
 
