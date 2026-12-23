@@ -13,13 +13,24 @@ SUITES: dict[str, tuple[str, ...]] = {
         "citelab.suites.contract_validate",
         "citelab.suites.contract_listing",
     ),
+    "contract-v0.4": (
+        "citelab.suites.v04_retain",
+        "citelab.suites.v04_links",
+        "citelab.suites.v04_views",
+        "citelab.suites.v04_restore",
+        "citelab.suites.v04_misc",
+    ),
 }
-_RULE_ORDER = {"B": 0, "S": 1, "I": 2}
+REQUIRES = {"contract-v0.4": "0.4"}  # a suite that runs only on this capabilities.contract
+_RULE_ORDER = {"B": 0, "S": 1, "I": 2, "E": 3}
 
 
 def case_key(case_id: str) -> tuple:
     """B1.2 < B3.1 < S-limits-pattern < S1.1 < S10.1 < I1.1: rule letter, rule number (a name
     counts as 0), then the rest as numbers."""
+    if case_id.startswith("E-"):  # E-25a: the number, then the letter
+        digits = case_id[2:].rstrip("abcd")
+        return (_RULE_ORDER["E"], int(digits), case_id[2 + len(digits) :], ())
     parts = case_id.split(".")
     letter, number = parts[0][0], parts[0][1:]
     rest = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in parts[1:])
@@ -32,4 +43,5 @@ def load_suite(name: str) -> list[Case]:
         raise KeyError(name)
     for module in SUITES[name]:
         importlib.import_module(module)
-    return sorted(REGISTRY, key=lambda c: case_key(c.id))
+    mine = [c for c in REGISTRY if c.run.__module__ in SUITES[name]]
+    return sorted(mine, key=lambda c: case_key(c.id))

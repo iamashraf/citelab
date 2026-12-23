@@ -18,7 +18,7 @@ from citelab.lock import target_lock
 from citelab.record import CaseResult, RunRecord, RunWriter, sanitize_reason
 from citelab.scratch import Journal, Scratch, ScratchError, doc_id
 from citelab.suites.base import NEED_REASON, Case, CaseFailed, CaseSkipped, Need, Outcome
-from citelab.suites.catalog import load_suite
+from citelab.suites.catalog import REQUIRES, load_suite
 from citelab.suites.context import (
     CONTRACT_ID_PATTERN,
     SEED_LABEL,
@@ -103,7 +103,12 @@ def _seed(ctx: Ctx) -> str | None:
     return None
 
 
-def _skip_reason(case: Case, ctx: Ctx, target: Target, seed_code: str | None, minor: int | None):
+def _skip_reason(
+    case: Case, ctx: Ctx, target: Target, seed_code: str | None, minor: int | None,
+    required: str | None = None,
+):  # fmt: skip
+    if required is not None and ctx.caps.get("contract") != required:
+        return f"provider not v{required}"
     if minor is None and case.rule != "B5":  # fail closed: only the version check still runs
         return "n/a: contract major differs"
     if case.rule.startswith("I") and minor is not None and minor < 3:
@@ -164,7 +169,9 @@ def _run_suite(
     provider = section(caps, "provider")
     writer = RunWriter(options.out_dir, run_id, target.name, options.suite)
     ingest_on = section(caps, "supports").get("ingest") is True
-    writes = minor is not None and clients.has("ingest") and ingest_on
+    required = REQUIRES.get(options.suite)
+    wrong = required is not None and caps["contract"] != required  # no write to the wrong contract
+    writes = minor is not None and clients.has("ingest") and ingest_on and not wrong
     scratch: Scratch | None = None
     swept = tombstones = 0
     results: list[CaseResult] = []
@@ -178,7 +185,9 @@ def _run_suite(
             ctx.scratch = scratch
             seed_code = _seed(ctx)
         for case in cases:
-            result = _run_case(case, ctx, _skip_reason(case, ctx, target, seed_code, minor))
+            result = _run_case(
+                case, ctx, _skip_reason(case, ctx, target, seed_code, minor, required)
+            )
             writer.append_case(result)
             results.append(result)
             if scratch:

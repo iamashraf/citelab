@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from citelab.config import load_target
-from citelab.fake import DEFECTS, FakeProvider
+from citelab.fake import ALL_DEFECTS, FakeProvider
 from citelab.record import CaseResult
 from citelab.runner import RunOptions, run_suite
 from fake.fake_client import server_tls
@@ -23,9 +23,10 @@ class Check:
 
     defect: str
     config: dict[str, Any] = field(default_factory=dict)
+    suite: str = "contract"
 
     def __post_init__(self) -> None:
-        if self.defect not in DEFECTS:
+        if self.defect not in ALL_DEFECTS:
             raise ValueError(f"unknown defect {self.defect}")
 
 
@@ -35,6 +36,7 @@ def run_case(
     pki: Pki,
     ids: Identities,
     defects: tuple[str, ...] = (),
+    suite: str = "contract",
     **fake_kwargs: Any,
 ) -> CaseResult:
     """One case through run_suite. Also asserts the run left no document behind."""
@@ -43,7 +45,7 @@ def run_case(
     log.touch()
     with FakeProvider(server_tls(pki), defects=defects, log_path=log, **fake_kwargs) as fake:
         target = load_target(write_target(root / "t", pki, ids, fake.url, log=log))
-        options = RunOptions(root / "runs", only=frozenset({case_id}))
+        options = RunOptions(root / "runs", suite=suite, only=frozenset({case_id}))
         record, _ = run_suite(target, options)
         assert record.scratch["leftovers"] == []
         live = [d for d in fake.documents.values() if d.state != "withdrawn"]
@@ -52,13 +54,15 @@ def run_case(
 
 
 def assert_good(case_id: str, check: Check, root: Path, pki: Pki, ids: Identities) -> None:
-    result = run_case(case_id, root, pki, ids, **check.config)
+    result = run_case(case_id, root, pki, ids, suite=check.suite, **check.config)
     assert result.outcome == "pass", (
         f"{case_id} on a good provider: {result.outcome} {result.reason}"
     )
 
 
 def assert_broken(case_id: str, check: Check, root: Path, pki: Pki, ids: Identities) -> None:
-    result = run_case(case_id, root / "broken", pki, ids, (check.defect,), **check.config)
+    result = run_case(
+        case_id, root / "broken", pki, ids, (check.defect,), check.suite, **check.config
+    )
     assert result.outcome == "fail", f"{case_id} with {check.defect}: {result.outcome}"
     assert not result.reason.startswith("error:"), f"{case_id} crashed: {result.reason}"

@@ -25,7 +25,7 @@ def _parser() -> argparse.ArgumentParser:
         required=True,
         help="target TOML (paths only); a scratch URL runs once at a time",
     )
-    run.add_argument("--suite", default="contract", choices=["contract"])
+    run.add_argument("--suite", default="contract", choices=["contract", "contract-v0.4"])
     run.add_argument("--out", type=Path, default=Path("runs"), help="folder for run records")
     run.add_argument("--baseline", type=Path, help="fail when a case in it no longer passes")
     run.add_argument("--only", nargs="+", metavar="CASE", help="run only these case ids")

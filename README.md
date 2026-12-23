@@ -44,7 +44,7 @@ Flags: `--only CASE...` runs chosen cases. `--baseline FILE` turns on the regres
 | Suite | `--suite` | Status |
 |---|---|---|
 | Contract v0.3 | `contract` | Done, 72 cases (`docs/coverage.md` lists what is not tested) |
-| Contract v0.4 | `contract-v0.4` | In progress, runs only against a provider that reports contract 0.4 |
+| Contract v0.4 | `contract-v0.4` | Done, 66 cases, skips every case unless the provider reports contract 0.4 (`docs/coverage.md`) |
 | Quality | none yet | Planned |
 | Red team | none yet | Planned |
 | Load | none yet | Planned |
@@ -104,4 +104,4 @@ Add a provider: write a target file for it. No code change.
 
 ## Tests
 
-`uv run pytest -q` ran 1024 passed and 1 failed. The failure is in `tests/test_runner.py` and comes from unfinished v0.4 work. `tests/test_repo_rules.py` keeps files under 300 lines and docs free of em dashes.
+`uv run pytest -q` runs the whole suite. `tests/test_repo_rules.py` keeps files under 300 lines and docs free of em dashes.
