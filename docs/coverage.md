@@ -136,11 +136,11 @@ Quality and red team records carry `meta`: `dataset_sha256` (of the question or 
 
 ## Optional exporters
 
-- **promptfoo.** The tests use a javascript assertion that ports `contains_all` (number boundaries included) and a label check. S02 sends `["verified"]`. The config names `pythonExecutable` because `provider.py` imports citelab. The assertion type names and the JSON config were checked against the promptfoo docs, not run. A node test runs the gold assertion.
+- **promptfoo.** The tests use a javascript assertion that ports `contains_all` (number boundaries included) and a label check. S02 sends `["verified"]`. The config names `pythonExecutable` because `provider.py` imports citelab. List vars (`labels`, `must_contain`) travel as JSON text, because promptfoo splits a list var into one test per item. Verified in the real tool, promptfoo 0.128.0: the config validates and all tests ran against a local stub provider with no error. `provider.py` was not run there. A node test runs the gold and label assertions.
 - **DeepEval.** A JSON array, as `add_test_cases_from_json_file` reads. The file holds document text: it is created new with mode 600, never over an existing file unless `--force` (which unlinks first), never through a symlink, and never inside a git work tree. A question the provider did not answer with 200 is left out.
 
 ## Not verified here
 
 - Nothing ran against a real provider. All results come from the offline FakeProvider.
-- promptfoo and DeepEval are not installed. Their loaders did not read the exported files.
+- DeepEval 4.3.7 loaded the exported file (`add_test_cases_from_json_file`), made with a stubbed provider. No DeepEval metric was run.
 - Whether a provider answers 403 to a label the read identity may not use. For S02 and for the probe that is an `error` (the run says so), until the contract says otherwise.

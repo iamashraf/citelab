@@ -112,12 +112,57 @@ def test_the_exported_gold_assertion_matches_like_contains_all(tmp_path, gold, t
     )
     out = json.dumps({"status": "found", "evidence": [{"text": text, "labels": ["public"]}]})
     ctx = json.dumps({"vars": {"must_contain": json.dumps([gold])}})
-    # promptfoo runs a value that holds "return" as a function body, else as "return <value>"
-    code = js["value"] if "return" in js["value"] else "return " + js["value"]
+    assert run_assertion(js["value"], out, ctx) == str(ok).lower()
+
+
+def run_assertion(value, out, ctx):
+    # promptfoo runs a value with a newline as a function body, else as "return <value>"
+    code = value if "\n" in value else "return " + value
     fn = f"new Function('output','context',{json.dumps(code)})"
     script = f"console.log({fn}({json.dumps(out)},{ctx}))"
     run = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
-    assert run.stdout.strip() == str(ok).lower()
+    return run.stdout.strip()
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@pytest.mark.parametrize(("label", "ok"), [("public", True), ("staff", False)])
+def test_the_exported_label_check_fails_on_a_label_the_query_did_not_ask_for(tmp_path, label, ok):
+    _, tests = promptfoo_files(tmp_path)
+    check = next(a for a in tests[0]["assert"] if "labels" in a["value"])
+    out = json.dumps({"status": "found", "evidence": [{"text": "t", "labels": [label]}]})
+    ctx = json.dumps({"vars": {"labels": json.dumps(["public"])}})
+    assert run_assertion(check["value"], out, ctx) == str(ok).lower()
+
+
+@pytest.mark.parametrize(
+    ("var", "sent"),
+    [
+        ('["verified"]', ["verified"]),
+        ("public", ["public"]),
+        ("[]", ["config"]),
+        (None, ["config"]),
+    ],
+)
+def test_the_provider_reads_labels_from_json_text_or_a_plain_word_or_the_config(var, sent):
+    seen = []
+
+    class Reply:
+        status = 200
+
+        def obj(self):
+            return {"status": "none", "evidence": []}
+
+    class Read:
+        def request(self, method, path, body):
+            seen.append(json.loads(body)["labels"])
+            return Reply()
+
+    scope: dict = {}
+    exec(export.PROVIDER, scope)  # noqa: S102
+    scope["_clients"] = type("C", (), {"read": Read()})()
+    ctx = {"vars": {"labels": var} if var is not None else {}}
+    scope["call_api"]("q", {"config": {"labels": ["config"]}}, ctx)
+    assert seen == [sent]
 
 
 def test_a_directory_as_the_output_is_a_clean_refusal(tmp_path, target):
