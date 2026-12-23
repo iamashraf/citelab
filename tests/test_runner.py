@@ -242,11 +242,13 @@ def test_a_provider_that_is_down_is_a_clear_error(start, suite, tmp_path):
         go(target, tmp_path)
 
 
-def test_another_contract_major_is_not_tested(start, suite, tmp_path):
-    suite(mk("B1.1"))
-    _, target = start(defects=["bad_contract_version"])
-    with pytest.raises(RunError, match="another contract major"):
-        go(target, tmp_path)
+def test_another_contract_major_fails_closed_and_writes_nothing(start, suite, tmp_path):
+    suite(mk("B1.1"), mk("B5.1"), mk("I2.1", None, Need.INGEST))
+    fake, target = start(defects=["bad_contract_version"])
+    got = by_id(go(target, tmp_path)[0])
+    assert got["B5.1"].outcome == "pass"  # the version case itself still runs
+    assert got["B1.1"].reason == got["I2.1"].reason == "n/a: contract major differs"
+    assert fake.documents == {}
 
 
 def test_write_rules_are_n_a_for_a_contract_without_a_write_path():

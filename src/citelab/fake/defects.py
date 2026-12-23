@@ -20,6 +20,8 @@ DEFECTS: dict[str, str] = {
     "big_deadline_rejected": "S9: 422 when deadline_ms is above max_deadline_ms",
     "no_trace_log": "S10: the trace id is never logged",
     "shed_without_retry_after": "S1: a 429 has no Retry-After header",
+    "shed_as_500": "S2: an overloaded request is answered 500, not 429",
+    "long_request_id": "S10: request_id is longer than 128 characters",
     "error_body_not_json": "S1: error bodies are plain text",
     # identities and tokens
     "read_on_write_allowed": "I1: a read identity may use the document routes",
@@ -47,6 +49,7 @@ DEFECTS: dict[str, str] = {
     "supersede_keeps_old": "I4: the superseded ids stay live",
     "supersede_partial": "I4: a failed PUT with supersedes still tombstones the old id",
     "supersedes_self_ok": "I4: supersedes naming the document itself is accepted",
+    "supersedes_bad_id_ok": "I4: a supersedes entry that is not a valid id is accepted",
     # validation
     "no_id_check": "I5: id pattern and reserved ids are not enforced",
     "lenient_no_title": "I5: text without a # title is accepted",
@@ -58,6 +61,7 @@ DEFECTS: dict[str, str] = {
     "lenient_surrogate": "I5: a lone surrogate in text is accepted",
     "no_sha_check": "I5: content_sha256 is not compared",
     "no_date_check": "I5: future or odd effective_date is accepted",
+    "tomorrow_rejected": "I5: an effective_date of tomorrow is refused",
     "no_size_limit": "I5: max_document_bytes is not enforced",
     "no_body_limit": "I5: max_ingest_body_bytes is not enforced",
     "no_doc_cap": "I5: max_documents is not enforced",

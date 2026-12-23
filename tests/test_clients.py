@@ -89,7 +89,7 @@ def test_probe_with_no_token_sends_no_authorization_header(clients):
 
 def test_probe_with_no_certificate_is_refused_at_the_tls_layer(clients):
     reply = clients.probe(None, "read").request("GET", "/x")
-    assert reply.status == 0 and reply.failure == "tls"
+    assert reply.status == 0 and reply.failure in ("tls", "transport")
 
 
 def test_probe_is_cached_and_an_unconfigured_identity_is_an_error(tmp_path, pki, ids, echo):

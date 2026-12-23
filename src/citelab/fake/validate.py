@@ -65,7 +65,7 @@ def _date(value: Any, d: frozenset[str], today: date) -> str:
         parsed = date.fromisoformat(value)
     except ValueError:
         raise invalid("effective_date") from None
-    if parsed > today + timedelta(days=1):
+    if parsed > today + timedelta(days=0 if "tomorrow_rejected" in d else 1):
         raise invalid("effective_date")
     return value
 
@@ -95,7 +95,7 @@ def _supersedes(value: Any, doc_id: str, d: frozenset[str]) -> tuple[str, ...]:
     if not isinstance(value, list) or len(value) > MAX_SUPERSEDES:
         raise invalid("supersedes")
     for old in value:
-        if not isinstance(old, str) or not ID_RE.fullmatch(old):
+        if not isinstance(old, str) or not (ID_RE.fullmatch(old) or "supersedes_bad_id_ok" in d):
             raise invalid("supersedes")
         if old == doc_id and "supersedes_self_ok" not in d:
             raise invalid("supersedes")

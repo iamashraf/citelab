@@ -57,6 +57,10 @@ def _shed_has_retry_after(e):
     return "retry-after" in shed[0].headers
 
 
+def _shed_status(e):
+    return next(r.status for r in flood(lambda: ground(e.read), 3) if r.status != 200)
+
+
 def _long_query(e):
     seed(e)
     return ground(e.read, "late payment fee for credit cards at the bank").json["status"]
@@ -88,6 +92,8 @@ CASES = {
     "shed_without_retry_after": Case(
         _shed_has_retry_after, True, False, {"service_delay_s": 0.4, "max_concurrency": 1}
     ),
+    "shed_as_500": Case(_shed_status, 429, 500, {"service_delay_s": 0.4, "max_concurrency": 1}),
+    "long_request_id": Case(lambda e: len(ground(e.read).json["request_id"]) > 128, False, True),
     "error_body_not_json": Case(
         lambda e: is_json(e.read.get("/v1/capabilities", token="x")), True, False
     ),

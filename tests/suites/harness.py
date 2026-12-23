@@ -38,6 +38,7 @@ def run_case(
     **fake_kwargs: Any,
 ) -> CaseResult:
     """One case through run_suite. Also asserts the run left no document behind."""
+    root.mkdir(parents=True, exist_ok=True)
     log = root / "provider.log"
     log.touch()
     with FakeProvider(server_tls(pki), defects=defects, log_path=log, **fake_kwargs) as fake:

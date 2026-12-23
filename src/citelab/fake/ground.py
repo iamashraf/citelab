@@ -96,7 +96,7 @@ def _answer(core: Core, rid: str, hits: list[Hit] | None, reason: str) -> Reply:
         "evidence": [_evidence(core, h) for h in hits or []],
         "index_version": core.store.index_version,
         "provider": {"name": cfg.name, "version": cfg.provider_version},
-        "request_id": rid,
+        "request_id": rid * 9 if "long_request_id" in d else rid,  # 144 chars
         "degraded": False,
     }
     if hits and "duplicate_evidence_ids" in d:
@@ -138,7 +138,8 @@ def handle(core: Core, req: Req) -> Reply:
     try:
         if not core.enter():
             retry = {} if "shed_without_retry_after" in core.defects else {"Retry-After": "1"}
-            raise ApiError(429, "overloaded", headers=retry)
+            code = 500 if "shed_as_500" in core.defects else 429
+            raise ApiError(code, "overloaded", headers=retry)
         try:
             reply = _serve(core, req, rid, started)
         finally:

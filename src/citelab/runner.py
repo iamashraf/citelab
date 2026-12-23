@@ -83,8 +83,10 @@ def _seed(ctx: Ctx) -> str | None:
     return None
 
 
-def _skip_reason(case: Case, ctx: Ctx, target: Target, seed_code: str | None, minor: int):
-    if case.rule.startswith("I") and minor < 3:
+def _skip_reason(case: Case, ctx: Ctx, target: Target, seed_code: str | None, minor: int | None):
+    if minor is None and case.rule != "B5":  # fail closed: only the version check still runs
+        return "n/a: contract major differs"
+    if case.rule.startswith("I") and minor is not None and minor < 3:
         return f"n/a: contract {ctx.caps.get('contract')} has no write path"
     needs = {
         Need.INGEST: ctx.clients.has("ingest"),
@@ -128,14 +130,13 @@ def run_suite(
     clients = Clients(target)
     caps = _capabilities(clients)
     minor = _contract_minor(caps["contract"])
-    if minor is None:
-        raise RunError("provider declares another contract major: only 0.x is tested")
     cases = [c for c in load_suite(options.suite) if options.only is None or c.id in options.only]
     if options.only and len(cases) != len(options.only):
         raise RunError("unknown case id in --only")
     provider = section(caps, "provider")
     writer = RunWriter(options.out_dir, run_id, target.name, options.suite)
-    writes = clients.has("ingest") and section(caps, "supports").get("ingest") is True
+    ingest_on = section(caps, "supports").get("ingest") is True
+    writes = minor is not None and clients.has("ingest") and ingest_on
     scratch: Scratch | None = None
     swept = tombstones = 0
     results: list[CaseResult] = []

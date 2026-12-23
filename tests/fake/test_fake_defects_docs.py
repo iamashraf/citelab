@@ -1,5 +1,7 @@
 """One case per revision, tombstone, supersedes and validation defect (I2 to I5)."""
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from fake.fake_cases import Case, check
@@ -7,6 +9,10 @@ from fake.fake_docs import BAD_TEXT, doc, ground, put
 
 PATH = "/v1/documents/fees-cards"
 OTHER_TEXT = "# Card fees\n\nAn entirely different fee paragraph for the card.\n"
+
+
+def _tomorrow() -> str:
+    return (datetime.now(UTC).date() + timedelta(days=1)).isoformat()
 
 
 def _first_put(e, **kw):
@@ -90,6 +96,9 @@ CASES = {
     "supersedes_self_ok": Case(
         lambda e: put(e.write, doc(supersedes=("fees-cards",))).status, 422, 200
     ),
+    "supersedes_bad_id_ok": Case(
+        lambda e: put(e.write, doc(supersedes=("BAD-ID",))).status, 422, 200
+    ),
     "no_id_check": Case(lambda e: put(e.write, doc("Bad_ID")).status, 422, 200),
     "lenient_no_title": _text_status("no_title"),
     "lenient_no_blank_line": _text_status("no_blank_line"),
@@ -101,6 +110,9 @@ CASES = {
     "no_sha_check": Case(lambda e: put(e.write, doc(), content_sha256="0" * 64).status, 422, 200),
     "no_date_check": Case(
         lambda e: put(e.write, doc(), effective_date="2999-01-01").status, 422, 200
+    ),
+    "tomorrow_rejected": Case(
+        lambda e: put(e.write, doc(), effective_date=_tomorrow()).status, 200, 422
     ),
     "no_size_limit": Case(
         lambda e: put(e.write, doc().with_(text="# T\n\n" + "a" * 300)).status,
