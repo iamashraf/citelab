@@ -38,6 +38,7 @@ class Settings:
     ingest_token: str = field(default=DEFAULT_INGEST_TOKEN, repr=False)
     ingest: bool = True
     ingest_async: bool = False
+    updated_since_floor: bool = False
     ingest_labels: tuple[str, ...] | None = DEFAULT_LABELS
     max_document_bytes: int = 4096
     max_documents: int = 20

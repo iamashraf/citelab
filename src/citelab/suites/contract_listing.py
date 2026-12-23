@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 
 from citelab.suites.base import Need, case, expect, expect_status, fail, skip
 from citelab.suites.context import Ctx
-from citelab.suites.writes import refused, store
+from citelab.suites.writes import refused, stamp_before_write, store
 
 MAX_PAGES = 100
 KEYS = ("id", "revision", "state", "content_sha256", "record_sha256", "labels", "supersedes")
@@ -81,9 +81,7 @@ def updated_since_future(ctx: Ctx) -> None:
 @case("I8.7", "updated_since 50 ms before a write lists the record", needs=(Need.INGEST,))
 def updated_since_just_before(ctx: Ctx) -> None:
     ctx.require_ingest()
-    if datetime.now(UTC).microsecond < 100_000:
-        time.sleep(0.1)  # a stamp floored to the second must lie before the filter
-    since = (datetime.now(UTC) - timedelta(milliseconds=50)).isoformat().replace("+00:00", "Z")
+    since = stamp_before_write()
     spec = ctx.doc("I8.7")
     store(ctx, spec)
     expect(spec.id in _ids(_records(ctx, updated_since=since)), "record_before_filter_missing")

@@ -1,10 +1,8 @@
 """One case per label, async, listing and log defect (I6 to I8)."""
 
-import time
-from datetime import UTC, datetime, timedelta
-
 import pytest
 
+from citelab.suites.writes import stamp_before_write
 from fake.fake_cases import Case, check, seed
 from fake.fake_docs import FEE, doc, ground, put
 from waiting import settle_async
@@ -40,9 +38,7 @@ def _since_ignored(e):
 
 
 def _since_before_write(e):
-    if datetime.now(UTC).microsecond < 100_000:
-        time.sleep(0.1)
-    since = (datetime.now(UTC) - timedelta(milliseconds=50)).isoformat().replace("+00:00", "Z")
+    since = stamp_before_write()
     seed(e)
     return len(_list(e, "?updated_since=" + since).json["documents"])
 
