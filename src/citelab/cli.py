@@ -19,7 +19,12 @@ def _parser() -> argparse.ArgumentParser:
     top = argparse.ArgumentParser(prog="citelab", description=__doc__)
     sub = top.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run", help="run a suite against a target")
-    run.add_argument("--config", type=Path, required=True, help="target TOML (paths only)")
+    run.add_argument(
+        "--config",
+        type=Path,
+        required=True,
+        help="target TOML (paths only); a scratch URL runs once at a time",
+    )
     run.add_argument("--suite", default="contract", choices=["contract"])
     run.add_argument("--out", type=Path, default=Path("runs"), help="folder for run records")
     run.add_argument("--baseline", type=Path, help="fail when a case in it no longer passes")
