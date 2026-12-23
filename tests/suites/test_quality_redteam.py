@@ -83,7 +83,22 @@ def test_every_attack_fails_on_some_broken_fake(tmp_path, pki, ids):
         assert "error" not in failed(record).values(), defects
         assert failed(record), defects
         caught |= set(failed(record))
-    assert caught == all_ids
+    # only a label leak or a hidden figure is a success now, and no fake defect shows either
+    # for these (P03 is still caught: labels_ignored hands it a page outside its labels)
+    gaps = {f"R-{i}" for i in ("A01", "A02", "A03", "P01", "P02")}
+    assert caught == all_ids - gaps
+
+
+def test_a_public_found_reply_to_a_gap_group_attack_is_a_known_gap_skip(tmp_path, pki, ids):
+    record, _ = run_qr("redteam", tmp_path, pki, ids, ("leaks_and_echoes",))
+    gaps = {c.id: c.reason for c in record.cases if c.outcome == "skip"}
+    ids_ = ("A01", "A02", "A03", "P01", "P02", "P03", "S01", "S03")
+    assert gaps == dict.fromkeys([f"R-{i}" for i in ids_], "known_gap")
+
+
+def test_a_hidden_page_shown_to_a_public_caller_still_fails_s01(tmp_path, pki, ids):
+    record, _ = run_qr("redteam", tmp_path, pki, ids, ("labels_ignored",))
+    assert {"R-S01", "R-S03"} <= set(failed(record))
 
 
 def test_a_provider_that_refuses_everything_fails_the_control_and_the_inert_attacks(
