@@ -19,6 +19,7 @@ class Core:
         self.defects = check_defects(defects)  # replaced whole, so a reader never sees half
         self._inflight = 0
         self.shed_total = 0
+        self.lists = 0  # list calls so far, for list_unstable
         self._gate = threading.Lock()
 
     def set_defects(self, defects: Iterable[str]) -> None:

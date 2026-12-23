@@ -1,5 +1,8 @@
 """One case per label, async, listing and log defect (I6 to I8)."""
 
+import time
+from datetime import UTC, datetime
+
 import pytest
 
 from citelab.suites.writes import stamp_before_write
@@ -41,6 +44,19 @@ def _since_before_write(e):
     since = stamp_before_write()
     seed(e)
     return len(_list(e, "?updated_since=" + since).json["documents"])
+
+
+def _since_after_gap(e):
+    # a record 1.1 s older than the filter must not be listed: a floor is at most 1 s
+    seed(e)
+    time.sleep(1.1)
+    since = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    return len(_list(e, "?updated_since=" + since).json["documents"])
+
+
+def _lists_equal(e):
+    seed(e, 2)
+    return _list(e).json == _list(e).json
 
 
 def _sorted(e):
@@ -86,6 +102,9 @@ CASES = {
     ),
     "updated_since_ignored": Case(_since_ignored, 0, 1),
     "updated_since_stamp_floored": Case(_since_before_write, 1, 0),
+    "updated_since_rounded_up": Case(_since_before_write, 1, 0),
+    "updated_since_floor_3s": Case(_since_after_gap, 0, 1),
+    "list_unstable": Case(_lists_equal, True, False),
     "list_unsorted": Case(_sorted, True, False),
     "cursor_repeats": Case(_page_two_repeats, False, True),
     "log_leaks_text": Case(_log_has_title, False, True),

@@ -12,6 +12,7 @@ from citelab.suites.writes import refused, stamp_before_write, store
 MAX_PAGES = 100
 KEYS = ("id", "revision", "state", "content_sha256", "record_sha256", "labels", "supersedes")
 LOG_WAIT_S = 2.0
+GAP_S = 2.0
 
 
 def _records(ctx: Ctx, **params: str) -> list[dict[str, Any]]:
@@ -85,6 +86,31 @@ def updated_since_just_before(ctx: Ctx) -> None:
     spec = ctx.doc("I8.7")
     store(ctx, spec)
     expect(spec.id in _ids(_records(ctx, updated_since=since)), "record_before_filter_missing")
+
+
+@case("I8.7b", "Two lists with the same updated_since are equal", needs=(Need.INGEST,))
+def updated_since_repeatable(ctx: Ctx) -> None:
+    ctx.require_ingest()
+    since = stamp_before_write()
+    specs = [ctx.doc("I8.7b", "a"), ctx.doc("I8.7b", "b")]
+    for spec in specs:
+        store(ctx, spec)
+    first = _records(ctx, updated_since=since)
+    expect(all(spec.id in _ids(first) for spec in specs), "record_before_filter_missing")
+    expect(_ids(_records(ctx, updated_since=since)) == _ids(first), "equal_filters_unequal_lists")
+
+
+@case("I8.7c", "updated_since 2 s after a write does not list the record", needs=(Need.INGEST,))
+def updated_since_after_gap(ctx: Ctx) -> None:
+    ctx.require_ingest()
+    spec = ctx.doc("I8.7c")
+    store(ctx, spec)
+    # a provider may floor the filter by 1 s at most, so a record 2 s older is out
+    time.sleep(GAP_S)
+    since = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    expect(
+        spec.id not in _ids(_records(ctx, updated_since=since)), "record_older_than_filter_listed"
+    )
 
 
 @case("I8.5", "Following next visits every record once in id order", needs=(Need.INGEST,))

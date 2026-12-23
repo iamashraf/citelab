@@ -28,4 +28,6 @@ CHECKS: dict[str, Check] = {
     "I8.5": Check("list_unsorted"),
     "I8.6": Check("log_leaks_text"),
     "I8.7": Check("updated_since_stamp_floored"),
+    "I8.7b": Check("list_unstable"),
+    "I8.7c": Check("updated_since_floor_3s"),
 }
