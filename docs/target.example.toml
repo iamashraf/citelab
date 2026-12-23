@@ -1,0 +1,21 @@
+# A target is paths only. No token or key is ever a value in this file.
+# Relative paths are resolved against this file's folder. Key and token files must be chmod 600.
+name = "citetrail"                 # provider name, [a-z][a-z0-9_-]{0,31}
+url = "https://127.0.0.1:8721"     # https only: mutual TLS
+ca_path = "pki/ca.crt"             # CA that signs the server certificate
+scratch = true                     # true only for a dedicated test instance: write cases run only then
+# log_path = "provider.log"        # optional: lets the trace id and audit line cases read the log
+
+[read]                             # identity with the read URI SAN
+cert_path = "pki/read.crt"
+key_path = "pki/read.key"
+token_path = "secrets/read.token"
+
+[ingest]                           # optional: without it the write cases skip
+cert_path = "pki/ingest.crt"
+key_path = "pki/ingest.key"
+token_path = "secrets/ingest.token"
+
+[other]                            # optional: a valid third certificate, for the refusal case I1.5
+cert_path = "pki/other.crt"
+key_path = "pki/other.key"

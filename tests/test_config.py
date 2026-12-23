@@ -1,9 +1,10 @@
 import stat
+import tomllib
 from pathlib import Path
 
 import pytest
 
-from citelab.config import ConfigError, load_target
+from citelab.config import _IDENTITY, _TOP, ConfigError, load_target
 from support import INGEST_TOKEN, READ_TOKEN, write_target
 
 
@@ -67,6 +68,13 @@ def test_invalid_values_have_clear_errors(target_file, old, new, message):
     rewrite(target_file, old, new)
     with pytest.raises(ConfigError, match=message):
         load_target(target_file)
+
+
+def test_the_documented_example_uses_only_keys_the_loader_accepts():
+    example = Path(__file__).resolve().parent.parent / "docs" / "target.example.toml"
+    data = tomllib.loads(example.read_text())
+    assert set(data) <= _TOP
+    assert all(set(data[k]) <= _IDENTITY for k in ("read", "ingest", "other"))
 
 
 def test_missing_file_and_bad_toml(tmp_path):

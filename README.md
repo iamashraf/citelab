@@ -9,7 +9,7 @@ It talks to a provider over HTTP/JSON with mutual TLS, records each run as JSON,
 
 ## Run
 
-`uv run citelab run --config target.toml --suite contract`
+`uv run citelab run --config target.toml --suite contract` (format: docs/target.example.toml)
 `uv run citelab report runs/*/run.json --out scorecard.html`
 
-Outline only. Config format, suites and the regression gate are described in docs/ later.
+Write cases run only against a target marked `scratch = true`. Coverage: docs/coverage.md.
