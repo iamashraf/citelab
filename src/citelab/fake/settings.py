@@ -40,6 +40,7 @@ class Settings:
     ingest_async: bool = False
     updated_since_floor: bool = False  # whole-second updated_at, and a filter floored to match
     clock_offset_s: float = 0.0  # the provider clock minus the real one
+    clock_tick_s: float = 0.0  # updated_at is a multiple of this many seconds (0: exact)
     shared_writer: bool = False  # another writer adds a record after every list call
     ingest_labels: tuple[str, ...] | None = DEFAULT_LABELS
     max_document_bytes: int = 4096

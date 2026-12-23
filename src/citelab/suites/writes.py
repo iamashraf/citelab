@@ -1,5 +1,6 @@
 """Small helpers the document write cases share. Reasons are fixed words, codes and numbers."""
 
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -50,10 +51,17 @@ def updated_at(reply: Reply) -> datetime:
     return moment.astimezone(UTC)
 
 
+RETRY_S = 0.35
+
+
 def stored_at(ctx: Ctx, make: Callable[[int], DocSpec], tries: int = 3) -> tuple[DocSpec, datetime]:
     """Store make(n) and return it with its updated_at. A time with no fraction says nothing about
-    the precision of the stamp, so up to tries documents are stored until one has a fraction."""
+    the precision of the stamp, so up to tries documents are stored until one has a fraction. The
+    tries are RETRY_S apart, so they sample three phases of the second: a tick of 0.65 s or less
+    cannot give a stamp with no fraction every time."""
     for n in range(tries):
+        if n:
+            time.sleep(RETRY_S)
         spec = make(n)
         moment = updated_at(store(ctx, spec))
         if moment.microsecond:

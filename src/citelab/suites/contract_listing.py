@@ -91,7 +91,7 @@ def updated_since_repeatable(ctx: Ctx) -> None:
     ctx.require_ingest()
     first_doc, at = stored_at(ctx, lambda n: ctx.doc("I8.7b", f"a{n}"))
     second_doc = ctx.doc("I8.7b", "b")
-    # a second write is never stamped before the first, so a constant or backwards stamp shows
+    # a second write is never stamped before the first, so a backwards stamp shows
     expect(updated_at(store(ctx, second_doc)) >= at, "updated_at_went_back")
     mine = {first_doc.id, second_doc.id}
     since = since_at(at)

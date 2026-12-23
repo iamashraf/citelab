@@ -49,6 +49,9 @@ class Store:
         if "updated_at_backwards" in self.defects:
             self._back += 1
             moment -= timedelta(seconds=self._back)
+        if self._cfg.clock_tick_s:
+            stamp = moment.timestamp()
+            moment = datetime.fromtimestamp(stamp - stamp % self._cfg.clock_tick_s, moment.tzinfo)
         whole = self._cfg.updated_since_floor or "updated_since_stamp_floored" in self.defects
         return moment.replace(microsecond=0) if whole else moment
 

@@ -24,7 +24,7 @@ The suite holds 75 cases for contract v0.3, one or more per provider-side row of
 | I4 | Exactly one new index_version | index_version is opaque, so only a change is checked. |
 | I5 | The exact UTC date boundary | Tomorrow is checked by dry run, two days ahead by refusal. Wrong for a few seconds around midnight UTC. |
 | I7 | A provider backend 5xx is retried | Host side. A failed state cannot be forced. |
-| I8 | updated_since boundary | A future time (I8.4), a filter equal to a record's updated_at (I8.7, E-35), equal filters giving equal lists for the records the case wrote (I8.7b) and a record 1.2 s older than the filter (I8.7c) are checked. The exact boundary is not. A provider may floor the filter by at most 1000 ms, never up. I8.7c reads that as: a floor of 1.2 s or more lists the record, so a floor of 1.5 s fails and a floor of 1000 ms passes. A floor between 1 s and 1.2 s is not caught. |
+| I8 | updated_since boundary | A future time (I8.4), a filter equal to a record's updated_at (I8.7, E-35), equal filters giving equal lists for the records the case wrote (I8.7b) and a record 1.2 s older than the filter (I8.7c) are checked. The exact boundary is not. A provider may floor the filter by at most 1000 ms, never up. I8.7c reads that as: a floor of 1.2 s or more lists the record, so a floor of 1.5 s fails and a floor of 1000 ms passes. A floor between 1 s and 1.2 s is not caught. A 10 s floor on a provider with whole-second stamps is caught only when the second of the stamp, mod 10, is below about 8.8, so about 88% of runs. Making it certain would mean waiting for that phase, which costs up to 10 s a run. |
 
 ## Skips on a conformant provider
 
@@ -37,11 +37,11 @@ The suite holds 75 cases for contract v0.3, one or more per provider-side row of
 
 I8.7, I8.7b, I8.7c and E-35 take every filter from the `updated_at` that the provider reports for a record the case just wrote. I8.7c adds 1.2 s to it, after a 1.2 s wait that keeps the filter in the provider's past. No filter comes from the client clock, so a client and a provider whose clocks differ cause no failure. The cases skip when the document state has no `updated_at`.
 
-A time with no fraction says nothing about the precision of the stamp. Up to three records are written until one has a fraction, so a provider with whole-second stamps takes three writes per case (four for I8.7b) and counts them against `limits.max_documents`.
+A time with no fraction says nothing about the precision of the stamp. Up to three records are written, 0.35 s apart, until one has a fraction. The three tries sample three phases of the second, so a provider with a tick of 0.65 s or less cannot show no fraction every time and is not taken for a whole-second one. A provider with whole-second stamps takes three writes and about 0.7 s per case (four writes for I8.7b), and counts them against `limits.max_documents`.
 
 A provider whose stamps all have no fraction stores whole seconds. For it, I8.7, I8.7b and E-35 use a filter half a second after the stamp, and the record must still be listed. A conformant provider floors that filter to the second and lists it. A provider that compares the filter exactly does not. That was the citetrail bug that made E-35 strict. The contract text has no wording on precision yet: this follows the contract note on `updated_since` precision (floor to the second, never up).
 
-I8.7b also checks that the second record's `updated_at` is not before the first, which catches a stamp that goes backwards. Equal stamps pass: two writes can share a millisecond or a second.
+I8.7b also checks that the second record's `updated_at` is not before the first, which catches a stamp that goes backwards. Equal stamps pass: two writes can share a millisecond or a second. So a stamp that never moves is not caught.
 
 I8.7b compares only the records it wrote, so a second writer on a shared scratch provider does not fail it.
 
@@ -61,7 +61,7 @@ One fault can break the same rule twice, so a defect may fail more than its own 
 | list_unstable | I8.5, I8.7b | none | A reversed page breaks id order (I8.5) and equal lists (I8.7b). |
 | list_unsorted | I8.5 | none | |
 
-The FakeProvider has two modes for these cases. `updated_since_floor` stores whole-second stamps and floors the filter to the second, as a provider with coarse stamps may. `clock_offset_s` shifts the provider clock. In floored mode the stamp, compare and rounding defects change nothing, because there is no fraction left to lose, so they are tested in the exact mode only. The fake shows `updated_at` cut to milliseconds and compares microseconds, so its filter is never above its stamp. A provider that shows a time later than the one it compares fails I8.7, which is right: its stamp is later than the write.
+The FakeProvider has two modes for these cases. `updated_since_floor` stores whole-second stamps and floors the filter to the second, as a provider with coarse stamps may. `clock_offset_s` shifts the provider clock. `clock_tick_s` stamps on a grid, such as 100 ms. In floored mode the stamp defect changes nothing, because the stamps are already whole seconds. The rounding and compare defects still fail there, because the filter half a second after a stamp has a fraction. All three are tested in the exact mode. The fake shows `updated_at` cut to milliseconds and compares microseconds, so its filter is never above its stamp. A provider that shows a time later than the one it compares fails I8.7, which is right: its stamp is later than the write.
 
 ## Open question
 

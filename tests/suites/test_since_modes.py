@@ -40,6 +40,13 @@ def test_a_provider_clock_that_differs_from_ours_changes_nothing(
     assert_good(case_id, _with(_check(case_id), {"clock_offset_s": offset}), tmp_path, pki, ids)
 
 
+@pytest.mark.parametrize("case_id", CASES)
+@pytest.mark.parametrize("run", [1, 2, 3])
+def test_a_provider_with_a_100_ms_tick_and_an_exact_filter_passes(case_id, run, tmp_path, pki, ids):
+    # conformant: the stamps have a fraction, so no half second rule applies to them
+    assert_good(case_id, _with(_check(case_id), {"clock_tick_s": 0.1}), tmp_path, pki, ids)
+
+
 def test_a_second_writer_between_two_lists_does_not_fail_i8_7b(tmp_path, pki, ids):
     assert_good("I8.7b", _with(LISTING["I8.7b"], {"shared_writer": True}), tmp_path, pki, ids)
 
@@ -63,7 +70,7 @@ def test_a_second_write_stamped_before_the_first_fails_i8_7b(tmp_path, pki, ids)
 
 
 def test_a_rounded_up_filter_fails_i8_7(tmp_path, pki, ids):
-    # not in floored mode: whole-second stamps and filters have no fraction left to round up
+    # exact mode; in floored mode it fails as well, by the filter half a second after the stamp
     assert_broken(
         "I8.7", _with(LISTING["I8.7"], {}, "updated_since_rounded_up"), tmp_path, pki, ids
     )
