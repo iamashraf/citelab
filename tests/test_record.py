@@ -21,7 +21,7 @@ def fixed_now() -> datetime:
         ("line\nbreak\ttab\x00nul", "line?break?tab?nul"),
         ("em\N{EM DASH}dash", "em?dash"),
         ("caf\xe9 \N{CJK UNIFIED IDEOGRAPH-65E5}", "caf? ?"),
-        ("<script>alert('x')</script>", "<script>alert(?x?)<?script>"),
+        ("<script>alert('x')</script>", "<script>alert(?x?)</script>"),
         ("", ""),
     ],
 )

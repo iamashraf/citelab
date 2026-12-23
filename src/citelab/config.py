@@ -108,7 +108,11 @@ def load_target(path: Path) -> Target:
         raise ConfigError("name must match [a-z][a-z0-9_-]{0,31}")
     url = str(raw.get("url", ""))
     parts = urlsplit(url)
-    if parts.scheme != "https" or not parts.hostname:
+    try:
+        port_ok = parts.port is None or parts.port > 0
+    except ValueError:
+        port_ok = False
+    if parts.scheme != "https" or not parts.hostname or not port_ok:
         raise ConfigError("url must be https://host[:port]: mutual TLS only")
     if "read" not in raw:
         raise ConfigError("[read] identity is required")

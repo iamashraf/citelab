@@ -55,6 +55,8 @@ def test_relative_paths_resolve_against_the_config_dir(tmp_path, pki, ids):
         ('name = "fake"', "", "name"),
         ("https://127.0.0.1:9", "http://127.0.0.1:9", "https"),
         ("https://127.0.0.1:9", "https://", "https"),
+        ("https://127.0.0.1:9", "https://127.0.0.1:99999", "https"),
+        ("https://127.0.0.1:9", "https://127.0.0.1:0", "https"),
         ("scratch = true", 'scratch = "yes"', "scratch"),
         ("scratch = true", "scratch = true\nsurprise = 1", "unknown key surprise"),
         ("[read]", "[read]\nextra = 1", "read: unknown key extra"),

@@ -24,6 +24,12 @@ SEED_QUERY = "What is the citelab probe fee?"
 INDEX_WAIT_S = 10.0  # an async provider may take a moment; a synchronous one is already done
 
 
+def section(caps: dict[str, Any], key: str) -> dict[str, Any]:
+    """A capabilities object (limits, supports, provider), or {} when it is missing or not one."""
+    value = caps.get(key)
+    return value if isinstance(value, dict) else {}
+
+
 @dataclass
 class Ctx:
     clients: Clients
@@ -36,13 +42,11 @@ class Ctx:
 
     @property
     def limits(self) -> dict[str, Any]:
-        value = self.caps.get("limits")
-        return value if isinstance(value, dict) else {}
+        return section(self.caps, "limits")
 
     @property
     def supports(self) -> dict[str, Any]:
-        value = self.caps.get("supports")
-        return value if isinstance(value, dict) else {}
+        return section(self.caps, "supports")
 
     @property
     def today(self) -> date:

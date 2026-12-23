@@ -27,8 +27,8 @@ class RecordError(Exception):
 
 
 def sanitize_reason(text: str) -> str:
-    """Keep [A-Za-z0-9_.:,=<>() -], turn anything else into '?', cut to REASON_MAX."""
-    return re.sub(r"[^A-Za-z0-9_.:,=<>() -]", "?", text)[:REASON_MAX]
+    """Keep [A-Za-z0-9_.:,=<>()/ -], turn anything else into '?', cut to REASON_MAX."""
+    return re.sub(r"[^A-Za-z0-9_.:,=<>()/ -]", "?", text)[:REASON_MAX]
 
 
 def sanitize_name(text: str) -> str:

@@ -1,0 +1,172 @@
+"""One run of a suite against one target: checks, scratch setup, cases, cleanup, record."""
+
+import re
+import time
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from citelab import __version__
+from citelab.clients import Clients
+from citelab.config import Target
+from citelab.documents import body_text
+from citelab.record import CaseResult, RunRecord, RunWriter, sanitize_reason
+from citelab.scratch import Journal, Scratch, ScratchError, doc_id
+from citelab.suites.base import NEED_REASON, Case, CaseFailed, CaseSkipped, Need, Outcome
+from citelab.suites.catalog import load_suite
+from citelab.suites.context import SEED_LABEL, SEED_PARAGRAPH, Ctx, section
+
+DEFAULT_ID_PATTERN = r"[a-z0-9][a-z0-9-]{0,99}"
+
+
+class RunError(Exception):
+    """The run cannot start or cannot be trusted. Nothing here holds a secret or document text."""
+
+
+@dataclass(frozen=True)
+class RunOptions:
+    out_dir: Path
+    suite: str = "contract"
+    only: frozenset[str] | None = None  # case ids; None runs all
+    run_id: str | None = None
+
+
+def _capabilities(clients: Clients) -> dict[str, Any]:
+    reply = clients.read.request("GET", "/v1/capabilities")
+    caps = reply.obj()
+    if reply.status != 200 or not isinstance(caps.get("contract"), str):
+        raise RunError(f"capabilities unavailable: {reply.failure or reply.status}")
+    return caps
+
+
+def _contract_minor(contract: str) -> int | None:
+    match = re.fullmatch(r"0\.(\d+)", contract)
+    return int(match.group(1)) if match else None
+
+
+def _prepare_scratch(
+    target: Target, clients: Clients, caps: dict[str, Any], run_id: str, run_dir: Path,
+    cases: list[Case],
+) -> tuple[Scratch, int, int]:  # fmt: skip
+    """Refuse a non-scratch target, sweep earlier leftovers. Returns scratch, swept, tombstones."""
+    if not target.scratch:
+        raise RunError("refusing to write: the target is not marked scratch = true")
+    limits = section(caps, "limits")
+    pattern = limits.get("document_id_pattern") or DEFAULT_ID_PATTERN
+    longest = doc_id(run_id, max((c.id for c in cases), key=len) + "-xx")
+    try:
+        fits = re.fullmatch(pattern, longest) is not None
+    except re.error:
+        fits = False
+    if not fits or longest in (limits.get("reserved_ids") or ()):
+        raise RunError("citelab ids do not fit the provider's document_id_pattern")
+    scratch = Scratch(clients.ingest, run_id, Journal(run_dir / "journal.jsonl"))
+    try:
+        records = scratch.guard()
+        return scratch, scratch.sweep(records), scratch.tombstones(records)
+    except ScratchError as err:
+        raise RunError(str(err)) from None
+
+
+def _seed(ctx: Ctx) -> str | None:
+    """Write and index the seed document. Returns None, or a short code saying why not."""
+    spec = ctx.doc("seed", text=body_text("Probe fee", SEED_PARAGRAPH), labels=(SEED_LABEL,))
+    put = ctx.put(spec)
+    if put.status not in (200, 202):
+        return f"put_{put.failure or put.status}"
+    if ctx.await_state(spec.id).obj().get("state") != "indexed":
+        return "not_indexed"
+    ctx.seed = spec
+    return None
+
+
+def _skip_reason(case: Case, ctx: Ctx, target: Target, seed_code: str | None, minor: int):
+    if case.rule.startswith("I") and minor < 3:
+        return f"n/a: contract {ctx.caps.get('contract')} has no write path"
+    needs = {
+        Need.INGEST: ctx.clients.has("ingest"),
+        Need.OTHER: ctx.clients.has("other"),
+        Need.LOG: target.log_path is not None,
+        Need.SEED: ctx.seed is not None,
+    }
+    for need in Need:
+        if need in case.needs and not needs[need]:
+            if need is Need.SEED and seed_code:
+                return f"seed failed: {seed_code}"
+            return NEED_REASON[need]
+    return None
+
+
+def _run_case(case: Case, ctx: Ctx, skip_reason: str | None) -> CaseResult:
+    start = time.monotonic()
+    outcome, reason = Outcome.PASS, ""
+    if skip_reason:
+        outcome, reason = Outcome.SKIP, skip_reason
+    else:
+        try:
+            case.run(ctx)
+        except CaseSkipped as err:
+            outcome, reason = Outcome.SKIP, str(err)
+        except CaseFailed as err:
+            outcome, reason = Outcome.FAIL, str(err)
+        except Exception as err:  # a case bug or a provider surprise: the type is the whole story
+            outcome, reason = Outcome.FAIL, f"error: {type(err).__name__}"
+    ms = round((time.monotonic() - start) * 1000)
+    return CaseResult(case.id, case.rule, str(outcome), sanitize_reason(reason), ms)
+
+
+def run_suite(
+    target: Target,
+    options: RunOptions,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> tuple[RunRecord, Path]:
+    run_id = options.run_id or uuid.uuid4().hex[:6]
+    started = clock()
+    clients = Clients(target)
+    caps = _capabilities(clients)
+    minor = _contract_minor(caps["contract"])
+    if minor is None:
+        raise RunError("provider declares another contract major: only 0.x is tested")
+    cases = [c for c in load_suite(options.suite) if options.only is None or c.id in options.only]
+    if options.only and len(cases) != len(options.only):
+        raise RunError("unknown case id in --only")
+    provider = section(caps, "provider")
+    writer = RunWriter(options.out_dir, run_id, target.name, options.suite)
+    writes = clients.has("ingest") and section(caps, "supports").get("ingest") is True
+    scratch: Scratch | None = None
+    swept = tombstones = 0
+    results: list[CaseResult] = []
+    ctx = Ctx(clients, caps, None, run_id, target.log_path)
+    try:
+        seed_code = None
+        if writes:
+            scratch, swept, tombstones = _prepare_scratch(
+                target, clients, caps, run_id, writer.dir, cases
+            )  # fmt: skip
+            ctx.scratch = scratch
+            seed_code = _seed(ctx)
+        for case in cases:
+            result = _run_case(case, ctx, _skip_reason(case, ctx, target, seed_code, minor))
+            writer.append_case(result)
+            results.append(result)
+    finally:
+        leftovers = scratch.cleanup() if scratch else []
+    record = RunRecord(
+        run_id=run_id,
+        started=started.isoformat(),
+        finished=clock().isoformat(),
+        provider={
+            "name": target.name,
+            "version": str(provider.get("version", "")),
+            "index_version": str(caps.get("index_version", "")),
+        },
+        contract_version=caps["contract"],
+        suite=options.suite,
+        citelab_version=__version__,
+        scratch={"swept": swept, "tombstones": tombstones, "leftovers": leftovers},
+        cases=results,
+    )
+    return record, writer.finish(record)
