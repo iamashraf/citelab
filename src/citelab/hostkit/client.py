@@ -45,22 +45,17 @@ class GroundClient:
     def __init__(
         self, url: str, token: str | None, timeout_s: float = 5.0, max_body: int = MAX_BODY_BYTES,
         clock=time.monotonic, ssl_context: ssl.SSLContext | None = None,
-        cert_files: tuple[str, str, str] | None = None,
     ):  # fmt: skip
-        """https needs mutual TLS: pass ssl_context, or cert_files=(client cert, client key, CA)."""
+        """https needs a TLS context (see citelab.clients.tls_context) with TLS 1.3 as the minimum.
+        http is for the loopback fakes of the tests: citelab's config refuses it."""
         parts = urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise ValueError("url must be http(s)://host[:port]")
-        if ssl_context is not None and cert_files is not None:
-            raise ValueError("pass ssl_context or cert_files, not both")
-        if (ssl_context or cert_files) and parts.scheme != "https":
+        if parts.scheme == "https":
+            if ssl_context is None or ssl_context.minimum_version < ssl.TLSVersion.TLSv1_3:
+                raise ValueError("https needs a TLS context with TLS 1.3 as the minimum")
+        elif ssl_context is not None:
             raise ValueError("a TLS context needs an https url")
-        if cert_files is not None:
-            cert, key, ca = cert_files
-            ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-            ssl_context.minimum_version = ssl.TLSVersion.TLSv1_2
-            ssl_context.load_cert_chain(cert, key)
-            ssl_context.load_verify_locations(cafile=ca)
         self.ssl_context = ssl_context
         self._parts, self._host = parts, parts.hostname
         self.token, self.timeout_s = token, timeout_s

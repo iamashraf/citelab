@@ -1,5 +1,6 @@
 import hashlib
 import json
+import ssl
 
 import pytest
 from client_support import CAPS, PUBLIC, TOKEN, Scripted, body, client, good, ground, none, reason
@@ -233,3 +234,22 @@ def test_int_request_is_minimal_sorted_and_deduplicated(fake):
     assert fake.requests == [
         {"query": "late fee?", "labels": ["public", "verified"], "deadline_ms": 1234}
     ]
+
+
+def test_https_needs_a_tls_context_with_tls_13_as_the_minimum():
+    with pytest.raises(ValueError, match="TLS 1.3"):
+        GroundClient("https://127.0.0.1:9", None)
+    weak = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    weak.minimum_version = ssl.TLSVersion.TLSv1_2
+    with pytest.raises(ValueError, match="TLS 1.3"):
+        GroundClient("https://127.0.0.1:9", None, ssl_context=weak)
+    strong = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    strong.minimum_version = ssl.TLSVersion.TLSv1_3
+    assert GroundClient("https://127.0.0.1:9", None, ssl_context=strong).ssl_context is strong
+
+
+def test_a_tls_context_with_an_http_url_is_refused():
+    with pytest.raises(ValueError, match="https"):
+        GroundClient(
+            "http://127.0.0.1:9", None, ssl_context=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        )
