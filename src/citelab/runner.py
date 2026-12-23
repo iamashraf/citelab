@@ -19,7 +19,10 @@ from citelab.suites.base import NEED_REASON, Case, CaseFailed, CaseSkipped, Need
 from citelab.suites.catalog import load_suite
 from citelab.suites.context import SEED_LABEL, SEED_PARAGRAPH, Ctx, section
 
-DEFAULT_ID_PATTERN = r"[a-z0-9][a-z0-9-]{0,99}"
+CONTRACT_ID_PATTERN = "^[a-z0-9][a-z0-9-]{0,99}$"  # openapi DocumentPut path parameter
+
+
+MAX_META_CHARS = 64
 
 
 class RunError(Exception):
@@ -32,6 +35,11 @@ class RunOptions:
     suite: str = "contract"
     only: frozenset[str] | None = None  # case ids; None runs all
     run_id: str | None = None
+
+
+def _clean(value: object) -> str:
+    """Provider-controlled text that goes into the record: allow-listed characters, short."""
+    return sanitize_reason("" if value is None else str(value))[:MAX_META_CHARS]
 
 
 def _capabilities(clients: Clients) -> dict[str, Any]:
@@ -54,21 +62,29 @@ def _prepare_scratch(
     """Refuse a non-scratch target, sweep earlier leftovers. Returns scratch, swept, tombstones."""
     if not target.scratch:
         raise RunError("refusing to write: the target is not marked scratch = true")
-    limits = section(caps, "limits")
-    pattern = limits.get("document_id_pattern") or DEFAULT_ID_PATTERN
-    longest = doc_id(run_id, max((c.id for c in cases), key=len) + "-xx")
-    try:
-        fits = re.fullmatch(pattern, longest) is not None
-    except re.error:
-        fits = False
-    if not fits or longest in (limits.get("reserved_ids") or ()):
-        raise RunError("citelab ids do not fit the provider's document_id_pattern")
+    _check_id_rules(section(caps, "limits"), run_id, cases)
     scratch = Scratch(clients.ingest, run_id, Journal(run_dir / "journal.jsonl"))
     try:
         records = scratch.guard()
-        return scratch, scratch.sweep(records), scratch.tombstones(records)
+        swept, failed = scratch.sweep(records)
     except ScratchError as err:
         raise RunError(str(err)) from None
+    if failed:
+        raise RunError(f"the sweep could not delete: {', '.join(failed)}")
+    return scratch, swept, scratch.tombstones(records)
+
+
+def _check_id_rules(limits: dict[str, Any], run_id: str, cases: list[Case]) -> None:
+    """The provider's pattern is compared as text, never run: it is untrusted input to a regex."""
+    pattern = limits.get("document_id_pattern", CONTRACT_ID_PATTERN)
+    reserved = limits.get("reserved_ids", [])
+    if not isinstance(reserved, list) or not all(isinstance(r, str) for r in reserved):
+        raise RunError("capabilities limits.reserved_ids is not a list of strings")
+    if pattern != CONTRACT_ID_PATTERN:
+        raise RunError("limits.document_id_pattern differs from the contract pattern")
+    longest = doc_id(run_id, max((c.id for c in cases), key=len) + "-xx")
+    if re.fullmatch(CONTRACT_ID_PATTERN, longest) is None or longest in reserved:
+        raise RunError("citelab ids do not fit the contract's document_id_pattern")
 
 
 def _seed(ctx: Ctx) -> str | None:
@@ -142,7 +158,7 @@ def run_suite(
     scratch: Scratch | None = None
     swept = tombstones = 0
     results: list[CaseResult] = []
-    ctx = Ctx(clients, caps, None, run_id, target.log_path)
+    ctx = Ctx(clients, caps, None, run_id, target.log_path, scratch_target=target.scratch)
     try:
         seed_code = None
         if writes:
@@ -165,8 +181,8 @@ def run_suite(
         finished=clock().isoformat(),
         provider={
             "name": target.name,
-            "version": str(provider.get("version", "")),
-            "index_version": str(caps.get("index_version", "")),
+            "version": _clean(provider.get("version")),
+            "index_version": _clean(caps.get("index_version")),
         },
         contract_version=caps["contract"],
         suite=options.suite,

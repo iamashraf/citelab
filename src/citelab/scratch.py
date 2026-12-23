@@ -10,13 +10,19 @@ import os
 import re
 import time
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from citelab.clients import Reply, Requester
 
 PREFIX = "citelab-"
+# the only ids that ever go into a path: ours, in the contract's id alphabet
+OWN_ID = re.compile(r"citelab-[a-z0-9-]{1,100}")
 MAX_PAGES = 1000  # a provider that never ends a listing cannot hang the run
+MAX_RECORDS = 100_000
 DELETE_TRIES = 3
+RETRY_FAILURES = ("timeout", "connect", "transport")  # a tls failure does not heal by waiting
+RETRY_STATUSES = (429, 503)
+MAX_WAIT_S = 5.0
 
 
 class ScratchError(Exception):
@@ -50,15 +56,15 @@ class Journal:
         last: dict[str, str] = {}
         for line in self.path.read_text().splitlines():
             entry = json.loads(line)
-            last[entry["id"]] = entry[
-                "op"
-            ]  # the latest word on an id wins: it may be written again
+            last[entry["id"]] = entry["op"]  # the latest op wins: an id may be written again
         return [ident for ident, op in last.items() if op == "put"]
 
 
 def list_documents(client: Requester) -> list[dict]:
-    """Every record of GET /v1/documents, following the cursor."""
+    """Every record of GET /v1/documents, following the cursor. The provider is untrusted: a
+    cursor that repeats or a listing that never ends is an error, not a hang."""
     records: list[dict] = []
+    seen: set[str] = set()
     cursor: str | None = None
     for _ in range(MAX_PAGES):
         path = "/v1/documents" + (f"?{urlencode({'cursor': cursor})}" if cursor else "")
@@ -69,6 +75,9 @@ def list_documents(client: Requester) -> list[dict]:
         cursor = reply.obj().get("next")
         if not cursor:
             return records
+        if not isinstance(cursor, str) or cursor in seen or len(records) > MAX_RECORDS:
+            raise ScratchError("document listing does not end")
+        seen.add(cursor)
     raise ScratchError("document listing does not end")
 
 
@@ -78,18 +87,19 @@ class Scratch:
         self.held: set[str] = set()
 
     def guard(self) -> list[dict]:
-        """Refuse a target that holds a document which is not citelab's. Returns the listing."""
+        """Refuse a target that holds a document which is not citelab's. Returns the listing.
+        An id from the provider that is not a plain citelab id is never put into a path."""
         records = list_documents(self.client)
-        if any(not str(d.get("id", "")).startswith(PREFIX) for d in records):
+        if any(not OWN_ID.fullmatch(str(d.get("id", ""))) for d in records):
             raise NotScratch("not a scratch instance: it holds documents citelab did not write")
         return records
 
-    def sweep(self, records: list[dict]) -> int:
-        """Delete what an earlier crashed run left behind. Tombstones stay: they are final."""
+    def sweep(self, records: list[dict]) -> tuple[int, list[str]]:
+        """Delete what an earlier crashed run left behind. A tombstone of a withdrawn id stays:
+        it is final. Returns how many were deleted and the ids that could not be."""
         stale = [d["id"] for d in records if d.get("state") != "withdrawn"]
-        for ident in stale:
-            self._delete_unrouted(ident)
-        return len(stale)
+        failed = [ident for ident in stale if not self._delete_unrouted(ident)]
+        return len(stale) - len(failed), failed
 
     def tombstones(self, records: list[dict]) -> int:
         return sum(1 for d in records if d.get("state") == "withdrawn")
@@ -99,6 +109,9 @@ class Scratch:
 
     def withdrawn(self, ident: str) -> None:
         self.journal.append("withdrawn", ident)
+
+    def deleted(self, ident: str) -> None:
+        self.journal.append("deleted", ident)
 
     def hold(self, ident: str) -> None:
         """Keep this id through the per-case cleanups (the seed): only the final one deletes it."""
@@ -112,17 +125,20 @@ class Scratch:
             if ident in self.held and not final:
                 continue
             if self._delete_unrouted(ident):
-                self.journal.append("deleted", ident)
+                self.deleted(ident)
             else:
                 left.append(ident)
         return left
 
     def _delete_unrouted(self, ident: str) -> bool:
+        """DELETE is safe to repeat, so a transient answer is retried. 404 means already gone."""
+        path = f"/v1/documents/{quote(ident, safe='')}?reason=unrouted"
         for attempt in range(DELETE_TRIES):
-            reply: Reply = self.client.request("DELETE", f"/v1/documents/{ident}?reason=unrouted")
-            if reply.status == 200:
+            reply: Reply = self.client.request("DELETE", path)
+            if reply.status in (200, 404):
                 return True
-            if reply.status not in (0, 429, 503):  # only a transient answer is worth a retry
+            if reply.status not in RETRY_STATUSES and reply.failure not in RETRY_FAILURES:
                 return False
-            time.sleep(0.2 * (attempt + 1))
+            wait = max(0.2 * (attempt + 1), min(reply.retry_after or 0.0, MAX_WAIT_S))
+            time.sleep(wait)
         return False

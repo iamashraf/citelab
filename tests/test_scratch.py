@@ -76,7 +76,7 @@ def test_a_failed_listing_is_a_scratch_error_without_text(reply):
 
 def test_a_listing_that_never_ends_stops(monkeypatch):
     monkeypatch.setattr("citelab.scratch.MAX_PAGES", 3)
-    client = StubClient(*[page(rec("a"), next="n")] * 5)
+    client = StubClient(*[page(rec("a"), next=str(i)) for i in range(5)])
     with pytest.raises(ScratchError, match="does not end"):
         list_documents(client)
     assert len(client.calls) == 3
@@ -102,7 +102,9 @@ def test_guard_refuses_any_document_that_is_not_citelabs(tmp_path):
 def test_sweep_deletes_leftovers_as_unrouted_and_keeps_tombstones(tmp_path):
     s, client = scratch(tmp_path)
     swept = s.sweep([rec("citelab-a"), rec("citelab-t", "withdrawn")])
-    assert swept == 1 and client.calls == [("DELETE", "/v1/documents/citelab-a?reason=unrouted")]
+    assert swept == (1, []) and client.calls == [
+        ("DELETE", "/v1/documents/citelab-a?reason=unrouted")
+    ]
     assert s.tombstones([rec("citelab-t", "withdrawn"), rec("citelab-a")]) == 1
 
 
@@ -140,6 +142,69 @@ def test_cleanup_retries_a_transient_failure_then_reports_leftovers(tmp_path, mo
     s2, client2 = scratch(tmp_path / "x", *[Reply(503)] * 3)
     s2.before_put("citelab-b")
     assert s2.cleanup() == ["citelab-b"] and len(client2.calls) == 3
+
+
+def test_sweep_reports_the_ids_it_could_not_delete(tmp_path):
+    s, _ = scratch(tmp_path, Reply(403), Reply(200))
+    assert s.sweep([rec("citelab-a"), rec("citelab-b")]) == (1, ["citelab-a"])
+
+
+@pytest.mark.parametrize(
+    "ident",
+    [
+        "citelab-x?reason=withdrawn&",
+        "citelab-a/../b",
+        "citelab-",
+        "citelab-A",
+        "citelab-a b",
+        7,
+        None,
+    ],
+)
+def test_a_provider_id_that_is_not_a_plain_citelab_id_is_never_used_in_a_path(tmp_path, ident):
+    s, client = scratch(tmp_path, page({"id": ident, "state": "indexed"}))
+    with pytest.raises(NotScratch):
+        s.guard()
+    assert client.calls == [("GET", "/v1/documents")]
+
+
+@pytest.mark.parametrize("cursor", [7, ["x"], True])
+def test_a_cursor_that_is_not_a_string_ends_the_listing_with_an_error(cursor):
+    client = StubClient(Reply(200, json.dumps({"documents": [], "next": cursor}).encode()))
+    with pytest.raises(ScratchError, match="does not end"):
+        list_documents(client)
+
+
+def test_a_cursor_that_repeats_stops_after_one_extra_page():
+    client = StubClient(*[page(rec("a"), next="same")] * 50)
+    with pytest.raises(ScratchError, match="does not end"):
+        list_documents(client)
+    assert len(client.calls) == 2
+
+
+def test_a_listing_with_too_many_records_stops(monkeypatch):
+    monkeypatch.setattr("citelab.scratch.MAX_RECORDS", 3)
+    client = StubClient(*[page(rec("a"), rec("b"), next=str(i)) for i in range(50)])
+    with pytest.raises(ScratchError, match="does not end"):
+        list_documents(client)
+    assert len(client.calls) == 2
+
+
+def test_a_404_on_an_unrouted_delete_means_gone(tmp_path):
+    s, client = scratch(tmp_path, Reply(404))
+    s.before_put("citelab-a")
+    assert s.cleanup(final=True) == [] and s.journal.pending() == []
+
+
+def test_a_tls_failure_is_not_retried_but_a_timeout_and_retry_after_are(tmp_path, monkeypatch):
+    waits: list[float] = []
+    monkeypatch.setattr("citelab.scratch.time.sleep", waits.append)
+    s, client = scratch(tmp_path, Reply(0, failure="tls"))
+    s.before_put("citelab-a")
+    assert s.cleanup() == ["citelab-a"] and len(client.calls) == 1 and waits == []
+    s2, client2 = scratch(tmp_path / "y", Reply(429, retry_after=3.0), Reply(200))
+    s2.before_put("citelab-b")
+    assert s2.cleanup() == [] and waits == [3.0]
 
 
 def test_cleanup_does_not_retry_a_definite_refusal(tmp_path):

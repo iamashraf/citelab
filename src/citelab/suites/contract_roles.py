@@ -86,4 +86,16 @@ def no_token(ctx: Ctx) -> None:
 def ingest_off(ctx: Ctx) -> None:
     if ctx.supports.get("ingest") is True:
         skip("n/a: ingest is on")
-    _expect_all(_write_replies(ctx, "I1.8", ctx.clients.ingest), 404)
+    if not ctx.scratch_target:
+        skip("n/a: the target is not marked scratch, so no write route is probed")
+    # nothing is stored even if the provider is wrong about its own flag: a dry run, and an
+    # unrouted delete of an id that never existed
+    client = ctx.clients.ingest
+    path = f"/v1/documents/{ctx.doc('I1.8').id}"
+    replies = {
+        "put": ctx.put(ctx.doc("I1.8"), dry_run=True, client=client),
+        "delete": client.request("DELETE", f"{path}?reason=unrouted"),
+        "get": client.request("GET", path),
+        "list": client.request("GET", "/v1/documents"),
+    }
+    _expect_all(replies, 404)

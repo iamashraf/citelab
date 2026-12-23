@@ -21,6 +21,7 @@ from citelab.suites.base import skip
 SEED_LABEL = "citelab"
 SEED_PARAGRAPH = "The citelab probe fee is 12 pounds for every probe request."
 SEED_QUERY = "What is the citelab probe fee?"
+MAX_REQUEST_S = 30.0  # a huge deadline_ms must not set a huge socket timeout
 INDEX_WAIT_S = 10.0  # an async provider may take a moment; a synchronous one is already done
 
 
@@ -37,6 +38,7 @@ class Ctx:
     scratch: Scratch | None
     run_id: str
     log_path: Path | None = None
+    scratch_target: bool = False  # the target file says scratch = true
     seed: DocSpec | None = None
     cache: dict[str, Any] = field(default_factory=dict)
 
@@ -93,7 +95,7 @@ class Ctx:
             "/v1/ground",
             json.dumps(body).encode(),
             headers={"traceparent": trace or new_traceparent()},
-            timeout=deadline_ms / 1000 + 2,
+            timeout=min(deadline_ms / 1000 + 2, MAX_REQUEST_S),
         )
 
     def capabilities(self, client: RawClient | None = None) -> Reply:
@@ -111,7 +113,10 @@ class Ctx:
         headers: dict[str, str] | None = None,
         **override: Any,
     ) -> Reply:
-        """PUT spec. override replaces body fields; raw replaces the whole body."""
+        """PUT spec. override replaces body fields; raw replaces the whole body. A write needs the
+        scratch namespace (guarded, swept, journalled): only a dry run may go without."""
+        if self.scratch is None and not dry_run:
+            raise RuntimeError("write without a scratch namespace")
         if self.scratch is not None:
             self.scratch.before_put(spec.id)
         body = raw if raw is not None else json.dumps(spec.body(**override)).encode()
@@ -121,10 +126,15 @@ class Ctx:
         )
 
     def delete(self, ident: str, reason: str | None = None) -> Reply:
-        if reason == "withdrawn" and self.scratch is not None:
-            self.scratch.withdrawn(ident)
+        if self.scratch is None:
+            raise RuntimeError("write without a scratch namespace")
         query = f"?reason={reason}" if reason else ""
-        return self.clients.ingest.request("DELETE", f"/v1/documents/{ident}{query}")
+        reply = self.clients.ingest.request("DELETE", f"/v1/documents/{ident}{query}")
+        if reason in (None, "withdrawn") and reply.obj().get("state") == "withdrawn":
+            self.scratch.withdrawn(ident)  # only a tombstone that exists is left on purpose
+        elif reason == "unrouted" and reply.status == 200:
+            self.scratch.deleted(ident)
+        return reply
 
     def get(self, ident: str, client: RawClient | None = None) -> Reply:
         return (client or self.clients.ingest).request("GET", f"/v1/documents/{ident}")
