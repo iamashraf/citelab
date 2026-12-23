@@ -5,7 +5,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from citelab import compare, export
+from citelab import compare, export, misses
 from citelab.config import ConfigError, load_target
 from citelab.gate import BaselineError, check, load_baseline, make_baseline, save_baseline
 from citelab.lock import LockError
@@ -38,6 +38,9 @@ def _parser() -> argparse.ArgumentParser:
     cmp = sub.add_parser("compare", help="one table across providers (quality, red team)")
     cmp.add_argument("records", nargs="+", type=Path, help="run.json files")
     cmp.add_argument("--out", type=Path, help="also write the HTML scorecard here")
+    cmp.add_argument(
+        "--misses", action="store_true", help="also print the ids each provider missed"
+    )
     exp = sub.add_parser("export", help="optional promptfoo and DeepEval files").add_subparsers(
         dest="tool", required=True
     )
@@ -109,6 +112,8 @@ def _compare(args: argparse.Namespace) -> int:
     if table is None:
         raise RecordError("no quality or redteam record to compare")
     print(compare.text(table))
+    if args.misses:
+        print("\n" + misses.text(compare.quality_runs(records)))
     if args.out:
         write_atomic(args.out, render(records))
         print(f"scorecard: {args.out}")

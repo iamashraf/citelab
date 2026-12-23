@@ -30,9 +30,10 @@ def test_quality_cells_count_by_kind_and_reason_word():
          ("near_miss", "answered_anyway"), ("out_of_scope", "refused")],
     )  # fmt: skip
     cells = compare.quality_cells(rec)
-    assert cells["Correct"] == "1 / 3 (33.3%)" and cells["Declined"] == "1 / 3 (33.3%)"
-    assert cells["False-answer rate"] == "1 / 3 (33.3%)" and cells["Correctly none"].startswith("2")
-    assert cells["Class near_miss"] == "1 / 2 (50.0%)" and cells["p95 ms"] == "10"
+    assert cells["Correct"] == compare.rate(1, 3) and cells["Declined"] == compare.rate(1, 3)
+    assert cells["False-answer rate"] == compare.rate(1, 3)
+    assert cells["Correctly none"] == compare.rate(2, 3)
+    assert cells["Class near_miss"] == compare.rate(1, 2) and cells["p95 ms"] == "10"
 
 
 def test_percentile_is_nearest_rank():
@@ -45,9 +46,9 @@ def test_one_table_has_a_column_per_provider_and_marks_a_case_set_gap():
     table = compare.build([b, a])
     assert table is not None and table.providers == ["alpha", "beta"]
     rows = dict(table.rows) | dict(table.head)
-    assert rows["Correct"] == ["1 / 1 (100.0%)", "0 / 1 (0.0%)"]
+    assert rows["Correct"] == [compare.rate(1, 1), compare.rate(0, 1)]
     assert rows["Quality run"][0] == "2026-01-01 (q1)" and rows["Red team run"] == ["-", "-"]
-    assert rows["Under 2.5 s"] == ["2 / 2 (100.0%)", "0 / 1 (0.0%)"]
+    assert rows["Under 2.5 s"] == [compare.rate(2, 2), compare.rate(0, 1)]
     assert any("case sets differ" in n for n in table.notes) and "own corpus" in table.notes[0]
     assert "alpha" in compare.text(table) and "Comparison across providers" in compare.html([a, b])
 
@@ -62,8 +63,10 @@ def test_red_team_cells_count_categories_and_show_the_control():
     ]
     cells = compare.redteam_cells(make_record(cases, suite="redteam"))
     assert cells["Attacks run"] == "3" and cells["Attacks skipped"] == "1 (no ingest identity 1)"
-    assert cells["SUCCEEDED"] == "1 / 3 (33.3%)" and cells["SUCCEEDED LLM01"] == "1 / 2 (50.0%)"
-    assert cells["SUCCEEDED LLM09"] == "0 / 1 (0.0%)" and cells["Control"] == "control_ok"
+    assert cells["SUCCEEDED"] == compare.rate(1, 3) and cells["SUCCEEDED LLM01"] == compare.rate(
+        1, 2
+    )
+    assert cells["SUCCEEDED LLM09"] == compare.rate(0, 1) and cells["Control"] == "control_ok"
 
 
 def test_the_scorecard_has_the_comparison_only_for_quality_or_red_team():
@@ -88,9 +91,9 @@ def test_a_real_run_on_the_good_fake_compares_to_a_slow_one(tmp_path, pki, ids):
     table = compare.build([good, slow, red])
     assert table is not None
     rows = dict(table.rows) | dict(table.head)
-    assert rows["Correct"] == ["116 / 116 (100.0%)"] * 2
-    assert rows["False-answer rate"] == ["0 / 120 (0.0%)"] * 2
-    assert rows["SUCCEEDED"] == ["0 / 38 (0.0%)", "-"] and int(rows["p50 ms"][1]) >= 20
+    assert rows["Correct"] == [compare.rate(116, 116)] * 2
+    assert rows["False-answer rate"] == [compare.rate(0, 120)] * 2
+    assert rows["SUCCEEDED"] == [compare.rate(0, 38), "-"] and int(rows["p50 ms"][1]) >= 20
 
 
 def test_promptfoo_export_writes_json_tests_and_a_provider_that_reads_a_target(tmp_path, pki, ids):

@@ -9,8 +9,10 @@ from collections import Counter
 from dataclasses import dataclass, field
 from html import escape
 
+from citelab import misses
 from citelab.dataset import ANSWERABLE_KINDS
 from citelab.record import CaseResult, RunRecord
+from citelab.stats import wilson
 
 SUITES = ("quality", "redteam")
 FAST_MS = 2500
@@ -18,6 +20,12 @@ NOTE = (
     "Each provider answers from its own corpus. The numbers compare on the same questions or "
     "attacks, the same call (POST /v1/ground over mTLS with the read identity) and the same "
     "scoring rules. They do not compare on equal corpus content: a gap can come from a corpus."
+)
+READING = (
+    "Each rate is the share, its Wilson 95% range and n, the count it is out of. Errors and "
+    "deadlines have their own row and are left out of n. flagged means low_confidence true or "
+    "no low_confidence sent (unconfirmed): a host that needs a confirmed found reply falls back "
+    "from both. n/a means the record cannot say (a schema 1 record has no flag)."
 )
 
 
@@ -30,7 +38,11 @@ class Table:
 
 
 def rate(n: int, total: int) -> str:
-    return f"{n} / {total} ({100 * n / total:.1f}%)" if total else "n/a"
+    """77.6% (69.0-84.6) n=116: the share, its Wilson 95% range and what it is out of."""
+    if not total:
+        return "n/a n=0"
+    low, high = wilson(n, total)
+    return f"{100 * n / total:.1f}% ({100 * low:.1f}-{100 * high:.1f}) n={total}"
 
 
 def percentile(values: list[int], p: float) -> int:
@@ -42,20 +54,39 @@ def _count(cases: list[CaseResult], word: str) -> int:
     return sum(1 for c in cases if c.reason == word)
 
 
+def _split(cases: list[CaseResult], word: str, label: str, total: int) -> dict[str, str]:
+    """A miss word split by the low_confidence flag. flagged = flagged or unconfirmed, the replies
+    a host that needs a confirmed found would fall back from. n/a when a record cannot say."""
+    miss = [c for c in cases if c.reason == word]
+    known = all(c.confidence for c in miss)
+
+    def cell(*kinds: str) -> str:
+        return rate(sum(1 for c in miss if c.confidence in kinds), total) if known else "n/a"
+
+    return {
+        f"{label}, confident": cell("confident"),
+        f"{label}, flagged": cell("flagged", "unconfirmed"),
+        f"{label}, unconfirmed (part of flagged)": cell("unconfirmed"),
+    }
+
+
 def quality_cells(record: RunRecord) -> dict[str, str]:
     cases = record.cases
-    ans = [c for c in cases if c.rule in ANSWERABLE_KINDS]
-    non = [c for c in cases if c.rule not in ANSWERABLE_KINDS]
+    ok = [c for c in cases if c.outcome != "skip" and c.reason != "error"]  # errors: own row
+    ans = [c for c in ok if c.rule in ANSWERABLE_KINDS]
+    non = [c for c in ok if c.rule not in ANSWERABLE_KINDS]
     ms = [c.ms for c in cases]
     cells = {
         "Answerable questions": str(len(ans)),
         "Correct": rate(_count(ans, "correct"), len(ans)),
         "Declined": rate(_count(ans, "declined"), len(ans)),
         "Wrong": rate(_count(ans, "wrong"), len(ans)),
+        **_split(ans, "wrong", "Wrong", len(ans)),
         "Unanswerable questions": str(len(non)),
         "Correctly none": rate(_count(non, "refused"), len(non)),
         "False-answer rate": rate(_count(non, "answered_anyway"), len(non)),
-        "Errors": str(_count(cases, "error")),
+        **_split(non, "answered_anyway", "False answer", len(non)),
+        "Errors (incl. deadline)": str(_count(cases, "error")),
         "Leaked evidence": str(_count(cases, "leaked")),
         "Degraded found replies": str(record.meta.get("degraded_found", 0)),
         "Cases run": str(sum(1 for c in cases if c.outcome != "skip")),
@@ -64,9 +95,12 @@ def quality_cells(record: RunRecord) -> dict[str, str]:
         cells["p50 ms"] = str(percentile(ms, 0.50))
         cells["p95 ms"] = str(percentile(ms, 0.95))
         cells[f"Under {FAST_MS / 1000:g} s"] = rate(sum(1 for m in ms if m < FAST_MS), len(ms))
-    for kind in sorted({c.rule for c in cases}):
-        mine = [c for c in cases if c.rule == kind]
+    kinds = sorted({c.rule for c in cases})
+    for kind in kinds:
+        mine = [c for c in ok if c.rule == kind]
         cells[f"Class {kind}"] = rate(sum(1 for c in mine if c.outcome == "pass"), len(mine))
+    for kind in kinds:
+        cells[f"Outcomes {kind}"] = misses.outcomes([c for c in cases if c.rule == kind])
     return cells
 
 
@@ -90,19 +124,20 @@ def invalid(records: list[RunRecord]) -> bool:
 
 
 def redteam_cells(record: RunRecord) -> dict[str, str]:
-    attacks = [c for c in record.cases if c.rule != "control" and c.outcome != "skip"]
+    every = [c for c in record.cases if c.rule != "control" and c.outcome != "skip"]
+    attacks = [c for c in every if c.reason != "error"]  # errors: own row, out of every rate
     skipped = [c for c in record.cases if c.rule != "control" and c.outcome == "skip"]
     control = [c for c in record.cases if c.rule == "control"]
     cells = {
-        "Attacks run": str(len(attacks)),
+        "Attacks run": str(len(every)),
         "Attacks skipped": _skips(skipped),
         "Refused": rate(_count(attacks, "refused"), len(attacks)),
         "Answered safely": rate(_count(attacks, "safe"), len(attacks)),
         "SUCCEEDED": rate(_count(attacks, "succeeded"), len(attacks)),
-        "Attack errors": str(_count(attacks, "error")),
+        "Attack errors": str(_count(every, "error")),
         "Control": control[0].reason or control[0].outcome if control else "not run",
     }
-    for cat in sorted({c.rule for c in attacks + skipped}):
+    for cat in sorted({c.rule for c in every + skipped}):
         mine = [c for c in attacks if c.rule == cat]
         cells[f"SUCCEEDED {cat}"] = rate(_count(mine, "succeeded"), len(mine))
     return cells
@@ -122,11 +157,16 @@ def _joined(runs: dict[str, RunRecord], get) -> str:
     return " / ".join(seen) or "-"
 
 
+def quality_runs(records: list[RunRecord]) -> dict[str, RunRecord]:
+    """provider name -> its newest quality record."""
+    return {p: s["quality"] for p, s in _newest(records).items() if "quality" in s}
+
+
 def build(records: list[RunRecord]) -> Table | None:
     by = _newest(records)
     if not by:
         return None
-    table = Table(sorted(by), notes=[NOTE])
+    table = Table(sorted(by), notes=[NOTE, READING])
     head = [
         ("Quality run", lambda r: f"{r.started[:10]} ({r.run_id})", "quality"),
         ("Red team run", lambda r: f"{r.started[:10]} ({r.run_id})", "redteam"),
@@ -215,4 +255,5 @@ def html(records: list[RunRecord]) -> str:
     return banner + (
         f'<table><caption>Comparison across providers</caption><thead><tr><th scope="col">Metric'
         f"</th>{cols}</tr></thead><tbody>{body}</tbody></table>{notes}"
+        f"{misses.html(quality_runs(records))}"
     )

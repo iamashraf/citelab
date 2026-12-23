@@ -4,7 +4,9 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from citelab.record import SCHEMA, RunRecord, write_atomic
+from citelab.record import RunRecord, write_atomic
+
+SCHEMA = 1  # the baseline file's own version: it lists ids, so record schema 2 does not change it
 
 
 class BaselineError(Exception):
