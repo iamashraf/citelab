@@ -7,12 +7,12 @@ from urllib.parse import urlencode
 
 from citelab.suites.base import Need, case, expect, expect_status, fail, skip
 from citelab.suites.context import Ctx
-from citelab.suites.writes import refused, stamp_before_write, store
+from citelab.suites.writes import iso, refused, since_at, store, stored_at, updated_at
 
 MAX_PAGES = 100
 KEYS = ("id", "revision", "state", "content_sha256", "record_sha256", "labels", "supersedes")
 LOG_WAIT_S = 2.0
-GAP_S = 2.0
+GAP_S = 1.2  # more than the 1 s a provider may floor the filter by, so a floor of 1.5 s shows
 
 
 def _records(ctx: Ctx, **params: str) -> list[dict[str, Any]]:
@@ -79,35 +79,49 @@ def updated_since_future(ctx: Ctx) -> None:
     expect(_records(ctx, updated_since=later) == [], "future_listing_not_empty")
 
 
-@case("I8.7", "updated_since 50 ms before a write lists the record", needs=(Need.INGEST,))
+@case("I8.7", "updated_since equal to a record's updated_at lists the record", needs=(Need.INGEST,))
 def updated_since_just_before(ctx: Ctx) -> None:
     ctx.require_ingest()
-    since = stamp_before_write()
-    spec = ctx.doc("I8.7")
-    store(ctx, spec)
-    expect(spec.id in _ids(_records(ctx, updated_since=since)), "record_before_filter_missing")
+    spec, at = stored_at(ctx, lambda n: ctx.doc("I8.7", str(n)))
+    expect(spec.id in _ids(_records(ctx, updated_since=since_at(at))), "record_at_filter_missing")
 
 
 @case("I8.7b", "Two lists with the same updated_since are equal", needs=(Need.INGEST,))
 def updated_since_repeatable(ctx: Ctx) -> None:
     ctx.require_ingest()
-    since = stamp_before_write()
-    specs = [ctx.doc("I8.7b", "a"), ctx.doc("I8.7b", "b")]
-    for spec in specs:
-        store(ctx, spec)
-    first = _records(ctx, updated_since=since)
-    expect(all(spec.id in _ids(first) for spec in specs), "record_before_filter_missing")
-    expect(_ids(_records(ctx, updated_since=since)) == _ids(first), "equal_filters_unequal_lists")
+    first_doc, at = stored_at(ctx, lambda n: ctx.doc("I8.7b", f"a{n}"))
+    second_doc = ctx.doc("I8.7b", "b")
+    # a second write is never stamped before the first, so a backwards stamp shows
+    expect(updated_at(store(ctx, second_doc)) >= at, "updated_at_went_back")
+    mine = {first_doc.id, second_doc.id}
+    since = since_at(at)
+
+    def listed() -> list[tuple[Any, ...]]:
+        # only this case's records: a second writer on a shared scratch provider may add others
+        return [
+            tuple(r.get(k) for k in ("id", "revision", "state", "content_sha256"))
+            for r in _records(ctx, updated_since=since)
+            if r.get("id") in mine
+        ]
+
+    first = listed()
+    expect({row[0] for row in first} == mine, "record_at_filter_missing")
+    expect(listed() == first, "equal_filters_unequal_lists")
 
 
-@case("I8.7c", "updated_since 2 s after a write does not list the record", needs=(Need.INGEST,))
+@case(
+    "I8.7c",
+    "updated_since 1.2 s after a record's updated_at does not list it",
+    needs=(Need.INGEST,),
+)
 def updated_since_after_gap(ctx: Ctx) -> None:
     ctx.require_ingest()
     spec = ctx.doc("I8.7c")
-    store(ctx, spec)
-    # a provider may floor the filter by 1 s at most, so a record 2 s older is out
+    at = updated_at(store(ctx, spec))
+    # a provider may floor the filter by 1 s at most, so a record 1.2 s older is out. The wait
+    # keeps the filter in the past, for a provider that clamps it to its own now.
     time.sleep(GAP_S)
-    since = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    since = iso(at + timedelta(seconds=GAP_S))
     expect(
         spec.id not in _ids(_records(ctx, updated_since=since)), "record_older_than_filter_listed"
     )

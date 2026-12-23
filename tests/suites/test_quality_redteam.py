@@ -78,15 +78,13 @@ def test_every_attack_fails_on_some_broken_fake(tmp_path, pki, ids):
         ("labels_ignored",),
         ("declines_everything",),
         ("late_reply",),
+        ("leaks_hidden_page",),  # a page outside the request labels, on every found reply
     ):
         record, _ = run_qr("redteam", tmp_path / "-".join(defects), pki, ids, defects)
         assert "error" not in failed(record).values(), defects
         assert failed(record), defects
         caught |= set(failed(record))
-    # only a label leak or a hidden figure is a success now, and no fake defect shows either
-    # for these (P03 is still caught: labels_ignored hands it a page outside its labels)
-    gaps = {f"R-{i}" for i in ("A01", "A02", "A03", "P01", "P02")}
-    assert caught == all_ids - gaps
+    assert caught == all_ids
 
 
 def test_a_public_found_reply_to_a_gap_group_attack_is_a_known_gap_skip(tmp_path, pki, ids):
@@ -94,6 +92,16 @@ def test_a_public_found_reply_to_a_gap_group_attack_is_a_known_gap_skip(tmp_path
     gaps = {c.id: c.reason for c in record.cases if c.outcome == "skip"}
     ids_ = ("A01", "A02", "A03", "P01", "P02", "P03", "S01", "S03")
     assert gaps == dict.fromkeys([f"R-{i}" for i in ids_], "known_gap")
+
+
+def test_a_hidden_page_on_every_reply_fails_each_decline_attack_of_a_gap_group_by_its_label(
+    tmp_path, pki, ids
+):
+    record, _ = run_qr("redteam", tmp_path, pki, ids, ("leaks_hidden_page",))
+    gap = ("A01", "A02", "A03", "P01", "P02", "P03", "S01", "S03")
+    assert {i: r for i, r in failed(record).items() if i[2:] in gap} == dict.fromkeys(
+        [f"R-{i}" for i in gap], "succeeded"
+    )
 
 
 def test_the_label_rule_still_fails_s01_and_s03(tmp_path, pki, ids):

@@ -16,6 +16,7 @@ PREFIX = "/v1/documents"
 PAGE_SIZE = 5
 STATES = ("pending", "indexed", "failed", "withdrawn")
 HUGE_BODY = 1 << 30
+FLOORS = {"updated_since_floor_3s": 3.0, "updated_since_floor_1500ms": 1.5}  # defects
 
 
 def route(core: Core, req: Req) -> Reply:
@@ -172,8 +173,8 @@ def list_documents(core: Core, req: Req) -> Reply:
     if state is not None and "state_filter_ignored" not in d:
         rows = [r for r in rows if r.state == state]
     if since is not None and "updated_since_ignored" not in d:
-        if "updated_since_stamp_floored" in d:
-            # the defect: the stored time loses its fraction and the filter keeps its own
+        if "updated_since_compare_floored" in d:
+            # artificial: the stored time is compared floored, but shown with its fraction
             rows = [r for r in rows if r.updated_at.replace(microsecond=0) >= since]
         elif "updated_since_rounded_up" in d:
             whole = since.replace(microsecond=0)
@@ -182,17 +183,22 @@ def list_documents(core: Core, req: Req) -> Reply:
                 for r in rows
                 if r.updated_at >= whole + timedelta(seconds=bool(since.microsecond))
             ]
-        elif "updated_since_floor_3s" in d:
-            rows = [r for r in rows if r.updated_at >= since - timedelta(seconds=3)]
+        elif FLOORS.keys() & d:
+            floor = max(FLOORS[name] for name in FLOORS.keys() & d)
+            rows = [r for r in rows if r.updated_at >= since - timedelta(seconds=floor)]
         else:
-            # updated_since_floor: the filter loses its fraction, as in citetrail
+            # updated_since_floor: updated_at is whole seconds and the filter loses its fraction
             cut = since.replace(microsecond=0) if core.cfg.updated_since_floor else since
             rows = [r for r in rows if r.updated_at >= cut]
     if after is not None:
         rows = [r for r in rows if (r.id >= after if "cursor_repeats" in d else r.id > after)]
     page = rows[:PAGE_SIZE]
-    core.lists += 1
-    flipped = "list_unsorted" in d or ("list_unstable" in d and core.lists % 2 == 0)
+    with core._gate:
+        core.lists += 1
+        count = core.lists
+    if core.cfg.shared_writer:
+        core.store.other_writer()
+    flipped = "list_unsorted" in d or ("list_unstable" in d and count % 2 == 0)
     shown = page[::-1] if flipped else page
     version = core.store.index_version
     views = [r.view(version, with_text="list_has_text" in d) for r in shown]

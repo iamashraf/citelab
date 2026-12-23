@@ -7,6 +7,7 @@ snapshot is a cheap copy.
 import threading
 import time
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from typing import Any
 
 from citelab.documents import DocSpec
@@ -31,12 +32,33 @@ class Ghost:
 class Store:
     def __init__(self, cfg: Settings):
         self._cfg = cfg
+        self.defects: frozenset[str] = frozenset()  # set by the Core that owns this store
+        self._back = 0
         self._lock = threading.RLock()
         self._records: dict[str, Record] = {}
         self._ghosts: list[Ghost] = []
         self._timers: list[threading.Timer] = []
         self._n = 1
         self._closed = False
+
+    def _now(self) -> datetime:
+        """The provider clock: shifted by clock_offset_s, whole seconds when the filter floors or
+        the updated_since_stamp_floored defect is on. updated_at_backwards stamps each call one
+        second earlier than the call before."""
+        moment = now() + timedelta(seconds=self._cfg.clock_offset_s)
+        if "updated_at_backwards" in self.defects:
+            self._back += 1
+            moment -= timedelta(seconds=self._back)
+        if self._cfg.clock_tick_s:
+            stamp = moment.timestamp()
+            moment = datetime.fromtimestamp(stamp - stamp % self._cfg.clock_tick_s, moment.tzinfo)
+        whole = self._cfg.updated_since_floor or "updated_since_stamp_floored" in self.defects
+        return moment.replace(microsecond=0) if whole else moment
+
+    def other_writer(self) -> None:
+        """A second writer on a shared scratch provider: one more tombstone, not live."""
+        with self._lock:
+            self._tombstone(f"other-writer-{len(self._records)}", self.index_version)
 
     @property
     def index_version(self) -> str:
@@ -119,6 +141,7 @@ class Store:
             labels=tuple(sorted(set(spec.labels))),
             tags=tuple(sorted(set(spec.tags))),
             supersedes=tuple(sorted(set(spec.supersedes))),
+            updated_at=self._now(),
             effective_date=spec.effective_date,
             content_sha256=put.content_sha256,
             record_sha256=put.record_sha256,
@@ -144,7 +167,7 @@ class Store:
         with self._lock:
             if self._records.get(rec.id) is not rec:
                 return rec  # replaced or withdrawn while it was pending
-            moment = now()
+            moment = self._now()
             version = self._bump()
             done = replace(
                 rec,
@@ -163,7 +186,7 @@ class Store:
         cur = self._records.get(doc_id)
         if cur is not None and not cur.live:
             return
-        moment = now()
+        moment = self._now()
         base = cur or Record(doc_id, 0, WITHDRAWN)
         self._records[doc_id] = replace(
             base,

@@ -1,11 +1,9 @@
 """One case per label, async, listing and log defect (I6 to I8)."""
 
-import time
-from datetime import UTC, datetime
+from datetime import datetime, timedelta
 
 import pytest
 
-from citelab.suites.writes import stamp_before_write
 from fake.fake_cases import Case, check, seed
 from fake.fake_docs import FEE, doc, ground, put
 from waiting import settle_async
@@ -40,18 +38,37 @@ def _since_ignored(e):
     return len(_list(e, "?updated_since=2999-01-01T00:00:00Z").json["documents"])
 
 
-def _since_before_write(e):
-    since = stamp_before_write()
-    seed(e)
-    return len(_list(e, "?updated_since=" + since).json["documents"])
+def _written_at(e):
+    """The id and updated_at of a written record, whose time has a fraction."""
+    for n in range(3):
+        put(e.write, doc(f"doc-{n}"))
+        at = e.write.get(f"/v1/documents/doc-{n}").json["updated_at"]
+        if not at.endswith(".000Z"):
+            break
+    return f"doc-{n}", at
+
+
+def _since_at_write(e):
+    ident, at = _written_at(e)
+    if at.endswith(".000Z"):  # whole seconds: a conformant filter half a second later floors back
+        at = (datetime.fromisoformat(at) + timedelta(seconds=0.5)).isoformat()
+    listed = _list(e, "?updated_since=" + at.replace("+00:00", "Z")).json["documents"]
+    return ident in [d["id"] for d in listed]
+
+
+def _second_stamp_not_before_first(e):
+    put(e.write, doc("doc-0"))
+    put(e.write, doc("doc-1"))
+    stamps = [e.write.get(f"/v1/documents/doc-{n}").json["updated_at"] for n in (0, 1)]
+    return stamps[1] >= stamps[0]
 
 
 def _since_after_gap(e):
-    # a record 1.1 s older than the filter must not be listed: a floor is at most 1 s
-    seed(e)
-    time.sleep(1.1)
-    since = datetime.now(UTC).isoformat().replace("+00:00", "Z")
-    return len(_list(e, "?updated_since=" + since).json["documents"])
+    # a record 1.2 s older than the filter must not be listed: a floor is at most 1 s
+    ident, at = _written_at(e)
+    since = datetime.fromisoformat(at) + timedelta(seconds=1.2)
+    listed = _list(e, "?updated_since=" + since.isoformat().replace("+00:00", "Z"))
+    return ident in [d["id"] for d in listed.json["documents"]]
 
 
 def _lists_equal(e):
@@ -101,9 +118,12 @@ CASES = {
         lambda e: _list(e, "?updated_since=2000-01-01T00:00:00").status, 422, 200
     ),
     "updated_since_ignored": Case(_since_ignored, 0, 1),
-    "updated_since_stamp_floored": Case(_since_before_write, 1, 0),
-    "updated_since_rounded_up": Case(_since_before_write, 1, 0),
-    "updated_since_floor_3s": Case(_since_after_gap, 0, 1),
+    "updated_since_stamp_floored": Case(_since_at_write, True, False),
+    "updated_since_compare_floored": Case(_since_at_write, True, False),
+    "updated_at_backwards": Case(_second_stamp_not_before_first, True, False),
+    "updated_since_rounded_up": Case(_since_at_write, True, False),
+    "updated_since_floor_3s": Case(_since_after_gap, False, True),
+    "updated_since_floor_1500ms": Case(_since_after_gap, False, True),
     "list_unstable": Case(_lists_equal, True, False),
     "list_unsorted": Case(_sorted, True, False),
     "cursor_repeats": Case(_page_two_repeats, False, True),

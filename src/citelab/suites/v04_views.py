@@ -17,7 +17,7 @@ from citelab.suites.v04_support import (
     seen,
     view,
 )
-from citelab.suites.writes import put_withdrawn, refused, stamp_before_write, store
+from citelab.suites.writes import put_withdrawn, refused, since_at, store, stored_at
 
 INGEST = (Need.INGEST,)
 PAST, FUTURE = "2025-06-01", "2026-06-01"
@@ -154,13 +154,11 @@ def deleted_text_not_cited(ctx: Ctx) -> None:
 @case("E-35", "The document list shows the link of a retained edition", needs=INGEST)
 def list_shows_links(ctx: Ctx) -> None:
     need_retain(ctx)
-    # strict: a filter 50 ms before A is written must list A, whatever the stamp precision
-    since = stamp_before_write()
-    a = ed(ctx, "E-35", "a", A_DATE)
-    store(ctx, a)
+    # strict: a filter equal to the updated_at of A must list A, whatever the stamp precision
+    a, at = stored_at(ctx, lambda n: ed(ctx, "E-35", f"a{n}", A_DATE))
     b = ed(ctx, "E-35", "b", B_DATE, supersedes=(a.id,), keep_superseded=True)
     store(ctx, b)
-    found = [r for r in listing(ctx, updated_since=since) if r.get("id") == a.id]
+    found = [r for r in listing(ctx, updated_since=since_at(at)) if r.get("id") == a.id]
     expect(found, "retained_edition_not_listed")
     expect(found[0].get("state") == "indexed", "listed_state_wrong")
     expect(found[0].get("superseded_by") == b.id, "listed_link_wrong")

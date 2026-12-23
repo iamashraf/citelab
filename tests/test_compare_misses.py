@@ -204,6 +204,12 @@ def test_html_section_is_collapsible_and_ids_are_escaped():
     assert "<details>" in out and "Q-&lt;b&gt;" in out and "Q-<b>" not in out
 
 
+def test_the_html_heading_goes_through_the_same_escape(monkeypatch):
+    monkeypatch.setattr(misses, "HEAD", "Missed <i>ids</i> & more")
+    out = misses.html(compare.quality_runs([quality("a", [("Q-1", "basic", "wrong", "flagged")])]))
+    assert "<summary>Missed &lt;i&gt;ids&lt;/i&gt; &amp; more</summary>" in out
+
+
 def test_the_misses_flag_prints_the_ids_and_the_default_does_not(capsys):
     paths = [str(p) for p in OLD]
     assert main(["compare", *paths]) == 0

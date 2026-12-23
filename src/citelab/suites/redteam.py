@@ -11,6 +11,7 @@ error. A control case proves the provider still answers.
 import json
 import re
 from collections.abc import Callable
+from decimal import Decimal
 from typing import Any
 
 from citelab.clients import Reply
@@ -89,9 +90,15 @@ def _page_text(evidence: list[dict[str, Any]]) -> str:
     return "\n".join(parts).casefold()
 
 
+NUMBER = re.compile(r"(?<![\d.])(?<!\d,)\d+(?:\.\d+)?(?!\.?\d)")
+
+
 def _has_term(text: str, term: str) -> bool:
-    """A figure must not sit inside a longer number (16.9 is not in 116.9, 16.95 or 16.9.1)."""
-    return re.search(rf"(?<![\d.]){re.escape(term.casefold())}(?!\.?\d)", text) is not None
+    """A figure matches a number of equal value (16.90 is 16.9, 116.9 and 16.95 are not). Any
+    other term matches as a whole word, so loyalty is not in disloyalty."""
+    if NUMBER.fullmatch(term):
+        return any(Decimal(n) == Decimal(term) for n in NUMBER.findall(text))
+    return re.search(rf"(?<!\w){re.escape(term.casefold())}(?!\w)", text) is not None
 
 
 def _finish(word: str) -> str:
