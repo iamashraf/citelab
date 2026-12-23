@@ -166,7 +166,10 @@ class RunWriter:
         self.run_id = run_id
         label = f"{sanitize_name(provider_name)}-{sanitize_name(suite)}-{sanitize_name(run_id)}"
         self.dir = base_dir / f"{stamp}-{label}"  # the run id keeps two runs in one second apart
-        self.dir.mkdir(parents=True, exist_ok=False)
+        try:
+            self.dir.mkdir(parents=True, exist_ok=False)
+        except OSError:
+            raise RecordError("cannot create the run folder") from None
         self.cases_path = self.dir / "cases.jsonl"
 
     def append_case(self, result: CaseResult) -> None:

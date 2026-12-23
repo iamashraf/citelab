@@ -42,6 +42,28 @@ def test_the_token_never_shows_in_repr_or_in_any_error(target_file):
     assert READ_TOKEN not in str(err.value)
 
 
+def test_a_token_file_that_cannot_be_read_is_a_config_error(target_file):
+    token = target_file.parent / "read.token"
+    token.chmod(0)
+    try:
+        with pytest.raises(ConfigError, match=r"read\.token_path: file cannot be read"):
+            load_target(target_file)
+    finally:
+        token.chmod(0o600)
+
+
+def test_a_token_file_that_is_not_utf8_is_a_config_error(target_file):
+    (target_file.parent / "read.token").write_bytes(b"\xff\xfe\x00\x80")
+    with pytest.raises(ConfigError, match=r"read\.token_path: file cannot be read"):
+        load_target(target_file)
+
+
+def test_a_config_file_that_is_not_utf8_is_a_config_error(target_file):
+    target_file.write_bytes(b"\xff\xfe\x00\x80")
+    with pytest.raises(ConfigError, match="cannot be read"):
+        load_target(target_file)
+
+
 def test_relative_paths_resolve_against_the_config_dir(tmp_path, pki, ids):
     path = write_target(tmp_path / "t", pki, ids, "https://h:1")
     (path.parent / "ca.pem").write_text(Path(pki.ca).read_text())

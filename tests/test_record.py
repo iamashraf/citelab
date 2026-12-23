@@ -105,7 +105,7 @@ def test_writer_directory_name(tmp_path):
 
 def test_writer_refuses_existing_dir_but_two_runs_in_one_second_coexist(tmp_path):
     first = RunWriter(tmp_path, "r1", "p", "s", fixed_now)
-    with pytest.raises(FileExistsError):
+    with pytest.raises(RecordError, match="run folder"):
         RunWriter(tmp_path, "r1", "p", "s", fixed_now)
     assert RunWriter(tmp_path, "r2", "p", "s", fixed_now).dir != first.dir
 
@@ -161,3 +161,10 @@ def test_crash_before_replace_keeps_old_file(tmp_path, monkeypatch):
 def test_load_record_missing_file(tmp_path):
     with pytest.raises(RecordError):
         load_record(Path(tmp_path) / "none.json")
+
+
+def test_a_run_folder_that_cannot_be_made_is_a_record_error(tmp_path):
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    with pytest.raises(RecordError, match="run folder"):
+        RunWriter(blocker / "runs", "abc123", "p", "contract")

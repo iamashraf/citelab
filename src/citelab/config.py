@@ -68,7 +68,10 @@ def _identity(base: Path, raw: dict, key: str, with_token: bool) -> Identity:
     if not with_token:
         return Identity(cert, private, None)
     token_path = _path(base, table.get("token_path"), f"{key}.token_path", secret=True)
-    token = token_path.read_text().strip()
+    try:
+        token = token_path.read_text(encoding="utf-8").strip()
+    except OSError, UnicodeDecodeError:
+        raise ConfigError(f"{key}.token_path: file cannot be read as text") from None
     if not token:
         raise ConfigError(f"{key}.token_path: file is empty")
     return Identity(cert, private, token_path, token)
@@ -94,8 +97,8 @@ def _check_separation(read: Identity, ingest: Identity | None, other: Identity |
 def load_target(path: Path) -> Target:
     """Read and check a target file. Any problem raises ConfigError before a request is sent."""
     try:
-        raw = tomllib.loads(path.read_text())
-    except OSError:
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    except OSError, UnicodeDecodeError:
         raise ConfigError("config file cannot be read") from None
     except tomllib.TOMLDecodeError as err:
         raise ConfigError(f"config is not valid TOML: {err}") from None
