@@ -241,6 +241,16 @@ def test_ids_that_do_not_fit_the_provider_pattern_stop_the_run(start, suite, tmp
     assert fake.documents == {}
 
 
+def test_another_published_id_pattern_does_not_stop_the_run(start, suite, tmp_path):
+    suite(mk("B1.1"))
+    _, target = start()
+    _, target = start(defects=["unanchored_id_pattern"])
+    seen = []
+    suite(mk("B1.1", lambda ctx: seen.append(ctx.limits["document_id_pattern"])))
+    record, _ = go(target, tmp_path)
+    assert by_id(record)["B1.1"].outcome == "pass" and seen == ["[a-z0-9][a-z0-9-]{0,99}"]
+
+
 def test_only_selects_cases_and_an_unknown_id_is_an_error(start, suite, tmp_path):
     suite(mk("B1.1"), mk("B1.2"))
     _, target = start()

@@ -18,11 +18,12 @@ _RULE_ORDER = {"B": 0, "S": 1, "I": 2}
 
 
 def case_key(case_id: str) -> tuple:
-    """B1.2 < B3.1 < S1.1 < S10.1 < I1.1: rule letter, rule number, then the rest as numbers."""
+    """B1.2 < B3.1 < S-limits-pattern < S1.1 < S10.1 < I1.1: rule letter, rule number (a name
+    counts as 0), then the rest as numbers."""
     parts = case_id.split(".")
-    letter, number = parts[0][0], int(parts[0][1:])
+    letter, number = parts[0][0], parts[0][1:]
     rest = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in parts[1:])
-    return (_RULE_ORDER[letter], number, rest)
+    return (_RULE_ORDER[letter], int(number) if number.isdigit() else 0, number, rest)
 
 
 def load_suite(name: str) -> list[Case]:

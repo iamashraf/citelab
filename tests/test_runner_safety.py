@@ -74,13 +74,11 @@ def test_an_unrouted_delete_that_worked_is_not_asked_again(tmp_path):
 @pytest.mark.parametrize(
     ("limits", "message"),
     [
-        ({"document_id_pattern": 5}, "differs from the contract"),
-        ({"document_id_pattern": "(a|a)*" * 20 + "b"}, "differs from the contract"),
-        ({"document_id_pattern": ID_PATTERN, "reserved_ids": 5}, "reserved_ids"),
-        ({"document_id_pattern": ID_PATTERN, "reserved_ids": [1]}, "reserved_ids"),
+        ({"reserved_ids": 5}, "reserved_ids"),
+        ({"reserved_ids": [1]}, "reserved_ids"),
     ],
 )
-def test_odd_id_rules_from_the_provider_stop_the_run_without_running_them(limits, message):
+def test_odd_reserved_ids_from_the_provider_stop_the_run(limits, message):
     case = Case("B1.1", "B1", "t", lambda ctx: None, frozenset())
     with pytest.raises(RunError, match=message):
         _check_id_rules(limits, "abc123", [case])

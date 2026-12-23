@@ -60,6 +60,7 @@
     "I8.4",
     "I8.5",
     "I8.6",
+    "S-limits-pattern",
     "S1.1",
     "S10.1",
     "S10.2",
@@ -71,7 +72,7 @@
     "S9.2"
   ],
   "provider": "fake",
-  "run_id": "dcdeb3",
+  "run_id": "cf522c",
   "schema": 1,
   "suite": "contract"
 }

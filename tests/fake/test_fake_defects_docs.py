@@ -132,6 +132,11 @@ CASES = {
         200,
         {"max_documents": 1},
     ),
+    "unanchored_id_pattern": Case(
+        lambda e: e.read.get("/v1/capabilities").json["limits"]["document_id_pattern"][0],
+        "^",
+        "[",
+    ),
     "dry_run_stores": Case(
         lambda e: (put(e.write, doc(), "?dry_run=true"), "fees-cards" in e.p.documents)[1],
         False,

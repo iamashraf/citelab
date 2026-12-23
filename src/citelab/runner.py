@@ -19,10 +19,13 @@ from citelab.record import CaseResult, RunRecord, RunWriter, sanitize_reason
 from citelab.scratch import Journal, Scratch, ScratchError, doc_id
 from citelab.suites.base import NEED_REASON, Case, CaseFailed, CaseSkipped, Need, Outcome
 from citelab.suites.catalog import load_suite
-from citelab.suites.context import SEED_LABEL, SEED_PARAGRAPH, Ctx, section
-
-CONTRACT_ID_PATTERN = "^[a-z0-9][a-z0-9-]{0,99}$"  # openapi DocumentPut path parameter
-
+from citelab.suites.context import (
+    CONTRACT_ID_PATTERN,
+    SEED_LABEL,
+    SEED_PARAGRAPH,
+    Ctx,
+    section,
+)
 
 MAX_META_CHARS = 64
 
@@ -77,13 +80,10 @@ def _prepare_scratch(
 
 
 def _check_id_rules(limits: dict[str, Any], run_id: str, cases: list[Case]) -> None:
-    """The provider's pattern is compared as text, never run: it is untrusted input to a regex."""
-    pattern = limits.get("document_id_pattern", CONTRACT_ID_PATTERN)
+    """citelab's ids follow the contract pattern. S-limits-pattern judges the published one."""
     reserved = limits.get("reserved_ids", [])
     if not isinstance(reserved, list) or not all(isinstance(r, str) for r in reserved):
         raise RunError("capabilities limits.reserved_ids is not a list of strings")
-    if pattern != CONTRACT_ID_PATTERN:
-        raise RunError("limits.document_id_pattern differs from the contract pattern")
     longest = doc_id(run_id, max((c.id for c in cases), key=len) + "-xx")
     if re.fullmatch(CONTRACT_ID_PATTERN, longest) is None or longest in reserved:
         raise RunError("citelab ids do not fit the contract's document_id_pattern")

@@ -11,6 +11,7 @@ CHECKS: dict[str, Check] = {
     "I1.6": Check("no_client_cert_ok"),
     "I1.7": Check("no_token_ok"),
     "I1.8": Check("ingest_off_wrong_status", {"ingest": False}),
+    "S-limits-pattern": Check("unanchored_id_pattern"),
     "I5.1": Check("no_id_check"),
     "I5.2.no_title": Check("lenient_no_title"),
     "I5.2.no_blank_line": Check("lenient_no_blank_line"),

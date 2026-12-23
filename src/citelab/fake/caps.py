@@ -29,7 +29,7 @@ def capabilities(core: Core) -> Reply:
             max_document_bytes=cfg.max_document_bytes,
             max_documents=cfg.max_documents,
             max_ingest_body_bytes=cfg.max_ingest_body_bytes,
-            document_id_pattern=ID_PATTERN,
+            document_id_pattern=ID_PATTERN[1:-1] if "unanchored_id_pattern" in d else ID_PATTERN,
             reserved_ids=list(cfg.reserved_ids),
         )
         supports.update(ingest=True, ingest_async=cfg.ingest_async)

@@ -18,6 +18,7 @@ from citelab.hostkit.wire import new_traceparent
 from citelab.scratch import Scratch, doc_id
 from citelab.suites.base import skip
 
+CONTRACT_ID_PATTERN = "^[a-z0-9][a-z0-9-]{0,99}$"  # openapi DocumentPut path parameter
 SEED_LABEL = "citelab"
 SEED_PARAGRAPH = "The citelab probe fee is 12 pounds for every probe request."
 SEED_QUERY = "What is the citelab probe fee?"

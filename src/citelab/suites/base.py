@@ -80,13 +80,16 @@ class Case:
 REGISTRY: list[Case] = []
 
 
-def case(case_id: str, title: str, needs: tuple[Need, ...] = ()) -> Callable:
-    """Register a function as a case. The id's rule is the part before the first dot."""
+def case(
+    case_id: str, title: str, needs: tuple[Need, ...] = (), rule: str | None = None
+) -> Callable:
+    """Register a function as a case. The id's rule is the part before the first dot, unless a
+    case id that is no CASES.md rule (S-limits-pattern) names its rule."""
 
     def register(run: Callable[[Ctx], None]) -> Callable[[Ctx], None]:
         if any(c.id == case_id for c in REGISTRY):
             raise ValueError(f"duplicate case id {case_id}")
-        REGISTRY.append(Case(case_id, case_id.split(".")[0], title, run, frozenset(needs)))
+        REGISTRY.append(Case(case_id, rule or case_id.split(".")[0], title, run, frozenset(needs)))
         return run
 
     return register

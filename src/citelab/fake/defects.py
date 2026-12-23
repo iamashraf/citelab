@@ -64,6 +64,7 @@ DEFECTS: dict[str, str] = {
     "tomorrow_rejected": "I5: an effective_date of tomorrow is refused",
     "no_size_limit": "I5: max_document_bytes is not enforced",
     "no_body_limit": "I5: max_ingest_body_bytes is not enforced",
+    "unanchored_id_pattern": "I5: limits.document_id_pattern has no ^ and $",
     "no_doc_cap": "I5: max_documents is not enforced",
     "dry_run_stores": "I5: dry_run stores the document",
     # labels

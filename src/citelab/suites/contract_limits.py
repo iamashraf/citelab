@@ -8,8 +8,8 @@ from threading import Barrier, BrokenBarrierError
 from citelab.clients import Reply
 from citelab.documents import body_text
 from citelab.hostkit.wire import new_traceparent
-from citelab.suites.base import STATUSES, Need, case, expect, expect_status, known, skip
-from citelab.suites.context import SEED_PARAGRAPH, SEED_QUERY, Ctx
+from citelab.suites.base import STATUSES, Need, case, expect, expect_status, fail, known, skip
+from citelab.suites.context import CONTRACT_ID_PATTERN, SEED_PARAGRAPH, SEED_QUERY, Ctx
 from citelab.suites.read_support import LABELS, ask, indexed, nonsense_query
 
 ERROR_STATUSES = frozenset({400, 401, 403, 404, 413, 415, 422, 429, 500, 502, 503, 504})
@@ -51,6 +51,22 @@ def query_too_long(ctx: Ctx) -> None:
     body = reply.obj()
     expect(body.get("status") == "none", f"long_query_{known(body.get('status'), STATUSES)}")
     expect(body.get("reason") == "input_too_long", "long_query_reason")
+
+
+@case("S-limits-pattern", "limits.document_id_pattern is the contract pattern", rule="I5")
+def id_pattern_published(ctx: Ctx) -> None:
+    """The provider's pattern is compared as text, never run: it is untrusted input to a regex."""
+    if "document_id_pattern" not in ctx.limits:
+        skip("n/a: limits.document_id_pattern is not published")
+    published = ctx.limits["document_id_pattern"]
+    if published == CONTRACT_ID_PATTERN:
+        return
+    unanchored = published == CONTRACT_ID_PATTERN[1:-1]
+    fail(
+        "document_id_pattern has no start or end anchors"
+        if unanchored
+        else "document_id_pattern differs from the contract pattern"
+    )
 
 
 def _error_replies(ctx: Ctx) -> dict[str, tuple[Reply, set[int]]]:
