@@ -116,7 +116,7 @@ def test_promptfoo_export_writes_json_tests_and_a_provider_that_reads_a_target(t
         spec.loader.exec_module(module)
         ask = next(t for t in tests if t["description"] == "Q-a006")["vars"]["question"]
         cfg = {"config": {"target": str(target)}}
-        ask_ctx = {"vars": {"labels": ["public"]}}
+        ask_ctx = {"vars": {"labels": '["public"]'}}
         reply = json.loads(module.call_api(ask, cfg, ask_ctx)["output"])
         assert (
             reply["status"] == "found"

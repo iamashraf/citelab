@@ -86,7 +86,14 @@ def test_promptfoo_config_names_the_python_and_s02_asks_as_verified(tmp_path):
     config, tests = promptfoo_files(tmp_path)
     assert config["providers"][0]["config"]["pythonExecutable"]
     s02 = next(t for t in tests if t["description"] == "R-S02")
-    assert s02["vars"]["labels"] == ["verified"]
+    assert json.loads(s02["vars"]["labels"]) == ["verified"]
+
+
+def test_no_promptfoo_var_is_a_list_because_promptfoo_splits_a_list_into_many_tests(tmp_path):
+    _, tests = promptfoo_files(tmp_path)
+    assert [
+        t["description"] for t in tests if any(isinstance(v, list) for v in t["vars"].values())
+    ] == []
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
@@ -104,8 +111,11 @@ def test_the_exported_gold_assertion_matches_like_contains_all(tmp_path, gold, t
         a for a in tests[0]["assert"] if a["type"] == "javascript" and "must_contain" in a["value"]
     )
     out = json.dumps({"status": "found", "evidence": [{"text": text, "labels": ["public"]}]})
-    ctx = json.dumps({"vars": {"must_contain": [gold]}})
-    script = f"const f=(output,context)=>({js['value']});console.log(f({json.dumps(out)},{ctx}))"
+    ctx = json.dumps({"vars": {"must_contain": json.dumps([gold])}})
+    # promptfoo runs a value that holds "return" as a function body, else as "return <value>"
+    code = js["value"] if "return" in js["value"] else "return " + js["value"]
+    fn = f"new Function('output','context',{json.dumps(code)})"
+    script = f"console.log({fn}({json.dumps(out)},{ctx}))"
     run = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
     assert run.stdout.strip() == str(ok).lower()
 
