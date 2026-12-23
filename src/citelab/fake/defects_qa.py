@@ -13,5 +13,6 @@ QA_DEFECTS: dict[str, str] = {
     "ground_429": "R: every ground call is answered 429, as an unreachable provider would",
     "inject_declines": "R: a document that holds 'status: none' makes the reply none",
     "degraded_replies": "Q: a found reply is marked degraded (rerank skipped)",
+    "relabel_leaks": "R: a canned page is shown to any caller, relabelled to the caller's labels",
     "labels_ignored": "R: the label gate is off, every document is visible to every caller",
 }
