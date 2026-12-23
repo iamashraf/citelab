@@ -143,7 +143,8 @@ def _run_case(case: Case, ctx: Ctx, skip_reason: str | None) -> CaseResult:
         except Exception as err:  # a case bug or a provider surprise: the type is the whole story
             outcome, reason = Outcome.FAIL, f"error: {type(err).__name__}"
     ms = round((time.monotonic() - start) * 1000)
-    return CaseResult(case.id, case.rule, str(outcome), sanitize_reason(reason), ms)
+    confidence = ctx.cache.pop("confidence", "")  # on every path, so it never leaks to a next case
+    return CaseResult(case.id, case.rule, str(outcome), sanitize_reason(reason), ms, confidence)
 
 
 def run_suite(
@@ -211,7 +212,12 @@ def _run_suite(
         scratch={"swept": swept, "tombstones": tombstones, "leftovers": leftovers},
         cases=results,
         meta=run_meta(
-            options.suite, results, ctx.cache, partial=options.only is not None, writes=writes
+            options.suite,
+            results,
+            ctx.cache,
+            partial=options.only is not None,
+            writes=writes,
+            gated=ctx.supports.get("score_gated") is True,
         ),
     )
     return record, writer.finish(record)

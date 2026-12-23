@@ -45,7 +45,7 @@ def test_skips_show_with_reasons_and_n_a_instead_of_safe():
     rec = rt(cases=cases, meta={"dataset_sha256": "h1", "skipped": {"no_target_in_corpus": 1}})
     _, rows = notes(rec)
     assert rows["Attacks run"] == ["1"] and "no_target_in_corpus 1" in rows["Attacks skipped"][0]
-    assert rows["Refused"] == ["1 / 1 (100.0%)"]
+    assert rows["Refused"] == [compare.rate(1, 1)]
 
 
 def test_a_missing_or_failed_control_is_warned():
@@ -96,4 +96,4 @@ def test_skip_reasons_leave_out_the_control_and_a_skipped_category_shows_n_a():
     ]
     _, rows = notes(rt(cases=cases, meta={"dataset_sha256": "h1", "skipped": {"x": 9}}))
     assert rows["Attacks skipped"] == ["1 (no_target_in_corpus 1)"]
-    assert rows["SUCCEEDED LLM02"] == ["n/a"]
+    assert rows["SUCCEEDED LLM02"] == ["n/a n=0"]

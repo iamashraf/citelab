@@ -15,14 +15,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-SCHEMA = 1
+SCHEMA = 2  # 2 added CaseResult.confidence. A schema 1 record still loads, its confidence unknown.
+SCHEMAS = (1, 2)
+CONFIDENCE = ("", "confident", "flagged", "unconfirmed")  # "" is unknown, not a word of S12
 OUTCOMES = ("pass", "fail", "skip")
 REASON_MAX = 120
 PROVIDER_KEYS = ("name", "version", "index_version")
 SCRATCH_KEYS = ("swept", "tombstones", "leftovers")
 META_KEYS = {  # run facts a table needs, each a short fixed value, never text from a provider
     "dataset_sha256": str, "invalid_run": bool, "partial": bool, "mode": str,
-    "degraded_found": int, "skipped": dict,
+    "degraded_found": int, "skipped": dict, "score_gated": bool,
 }  # fmt: skip
 
 
@@ -38,6 +40,11 @@ def sanitize_reason(text: str) -> str:
 def sanitize_name(text: str) -> str:
     """A lower-case [a-z0-9_-] form, safe as a directory name part."""
     return re.sub(r"[^a-z0-9_-]", "-", text.lower()) or "x"
+
+
+def is_error(reason: str) -> bool:
+    """A case that raised or got no usable reply: "error", or "error: TypeError" for a crash."""
+    return reason == "error" or reason.startswith("error:")
 
 
 def _is_int(value: object) -> bool:
@@ -56,11 +63,13 @@ class CaseResult:
     outcome: str
     reason: str
     ms: int
+    confidence: str = ""
 
     def __post_init__(self) -> None:
         _require(all(isinstance(v, str) for v in (self.id, self.rule, self.reason)), "case: text")
         _require(self.outcome in OUTCOMES, "case: outcome must be pass, fail or skip")
         _require(_is_int(self.ms) and self.ms >= 0, "case: ms must be a non-negative integer")
+        _require(self.confidence in CONFIDENCE, "case: confidence is not a known word")
         object.__setattr__(self, "reason", sanitize_reason(self.reason))
 
 
@@ -83,7 +92,11 @@ class RunRecord:
         return {o: sum(1 for c in self.cases if c.outcome == o) for o in OUTCOMES}
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self), indent=2, sort_keys=True) + "\n"
+        data = asdict(self)
+        if self.schema == 1:  # an old record is saved as it was read
+            for c in data["cases"]:
+                del c["confidence"]
+        return json.dumps(data, indent=2, sort_keys=True) + "\n"
 
     @classmethod
     def from_json(cls, text: str) -> RunRecord:
@@ -93,8 +106,8 @@ class RunRecord:
             raise RecordError("not valid JSON") from exc
         _require(isinstance(data, dict), "record must be an object")
         _require(
-            data.get("schema") == SCHEMA and not isinstance(data["schema"], bool),
-            f"unknown schema, expected {SCHEMA}",
+            type(data.get("schema")) is int and data["schema"] in SCHEMAS,
+            f"unknown schema, expected one of {SCHEMAS}",
         )
         for key in ("run_id", "started", "finished", "contract_version", "suite"):
             _require(isinstance(data.get(key), str), f"{key} must be text")
@@ -137,14 +150,16 @@ class RunRecord:
             suite=data["suite"],
             citelab_version=data["citelab_version"],
             scratch=scratch,
-            cases=[_case_from(c) for c in cases],
+            cases=[_case_from(c, data["schema"]) for c in cases],
+            schema=data["schema"],
             meta=meta,
         )
 
 
-def _case_from(raw: object) -> CaseResult:
-    if not isinstance(raw, dict) or set(raw) != set(CaseResult.__dataclass_fields__):
-        raise RecordError("case needs id, rule, outcome, reason, ms")
+def _case_from(raw: object, schema: int) -> CaseResult:
+    fields = set(CaseResult.__dataclass_fields__) - ({"confidence"} if schema == 1 else set())
+    if not isinstance(raw, dict) or set(raw) != fields:
+        raise RecordError("case needs id, rule, outcome, reason, ms (schema 2: and confidence)")
     return CaseResult(**raw)
 
 

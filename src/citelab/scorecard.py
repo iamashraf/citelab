@@ -4,12 +4,12 @@ Every value that comes from a record goes through html.escape: provider versions
 are provider-controlled.
 """
 
-import re
 from collections.abc import Callable
 from html import escape
 
 from citelab import compare
 from citelab.gate import Baseline
+from citelab.misses import natural as _natural
 from citelab.record import CaseResult, RunRecord
 
 CSS = (
@@ -32,10 +32,6 @@ SUMMARY_ROWS: list[tuple[str, Callable[[RunRecord], str]]] = [
     ("Pass rate", lambda r: _rate(r)),
     ("Started", lambda r: escape(r.started)),
 ]
-
-
-def _natural(text: str) -> list[object]:
-    return [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", text)]
 
 
 def _labels(records: list[RunRecord]) -> list[str]:

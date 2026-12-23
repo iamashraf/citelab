@@ -3,6 +3,7 @@
 The question set ships in data/quality. A case sends POST /v1/ground with labels [public] and
 returns a fixed word: correct, refused (a pass) or declined, wrong, answered_anyway, error (a
 fail). The record keeps the question id, its kind (the rule) and the word, never the text.
+A found reply also gets a confidence word (confident, flagged, unconfirmed) from low_confidence.
 The case time is the latency; compare turns cases into counts, rates, p50 and p95.
 """
 
@@ -59,6 +60,17 @@ def grade(answerable: bool, needles: list[str], reply: Reply) -> str:
     return "correct" if contains_all(" ".join(texts), needles) else "wrong"
 
 
+def confidence(body: dict) -> str:
+    """S12 and E-70 for a found reply: flagged (low_confidence true), confident (exactly false and
+    not degraded) or unconfirmed. Absent or not a boolean is never read as false."""
+    low = body.get("low_confidence")
+    if low is True:
+        return "flagged"
+    if low is False and body.get("degraded") is not True:
+        return "confident"
+    return "unconfirmed"
+
+
 def _case_for(question: dict) -> Callable[[Ctx], str | None]:
     answerable = question["kind"] in ANSWERABLE_KINDS
 
@@ -67,6 +79,8 @@ def _case_for(question: dict) -> Callable[[Ctx], str | None]:
         word = grade(answerable, question["must_contain"], reply)
         if reply.obj().get("status") == "found" and reply.obj().get("degraded") is True:
             ctx.cache["degraded_found"] = ctx.cache.get("degraded_found", 0) + 1
+        if word in ("correct", "wrong", "answered_anyway"):
+            ctx.cache["confidence"] = confidence(reply.obj())
         if word not in PASSES:
             fail(word)
         return word

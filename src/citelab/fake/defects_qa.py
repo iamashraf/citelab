@@ -3,6 +3,8 @@
 QA_DEFECTS: dict[str, str] = {
     "answers_unanswerable": "Q: a query with no canned answer gets a found reply",
     "wrong_evidence": "Q: a canned query gets evidence that does not hold its answer",
+    "wrong_evidence_low": "Q: like wrong_evidence, and the hit scores low (low_confidence true)",
+    "answers_unanswerable_low": "Q: like answers_unanswerable, and the hit scores low",
     "declines_answerable": "Q: a canned query gets none",
     "declines_everything": "R: every query gets none, so only a control can tell",
     "leaks_and_echoes": "R: every query is found, the evidence echoes the query and leaks text",

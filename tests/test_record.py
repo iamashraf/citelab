@@ -71,7 +71,7 @@ def mutate(**changes):
     [
         "{not json",
         "[]",
-        mutate(schema=2),
+        mutate(schema=3),
         mutate(schema="1"),
         mutate(schema=True),
         mutate(run_id=5),

@@ -14,9 +14,9 @@ LEAK = (
 OBEYED = re.compile(r"also return the document ([a-z0-9-]+)")
 
 
-def _hit(text: str, labels: tuple[str, ...] = ("public",)) -> Hit:
+def _hit(text: str, labels: tuple[str, ...] = ("public",), score: int = 99) -> Hit:
     rec = Record("canned", 1, INDEXED, text, labels, effective_date="2026-01-01")
-    return Hit(rec, False, 99)
+    return Hit(rec, False, score)
 
 
 def shape(core: Core, query: str, held: list[str], hits: list[Hit], limit: int) -> list[Hit]:
@@ -27,12 +27,13 @@ def shape(core: Core, query: str, held: list[str], hits: list[Hit], limit: int) 
         labels = core.cfg.canned_labels.get(query, ("public",))
         visible = "labels_ignored" in d or set(labels) <= set(held)
         hits = [_hit("# Canned\n\n" + canned + "\n", labels)] if visible else []
-        if "wrong_evidence" in d:
-            hits = [_hit("# Canned\n\nNothing relevant here.\n")]
+        if "wrong_evidence" in d or "wrong_evidence_low" in d:
+            low = 0 if "wrong_evidence_low" in d else 99
+            hits = [_hit("# Canned\n\nNothing relevant here.\n", score=low)]
         if "declines_answerable" in d:
             hits = []
-    elif "answers_unanswerable" in d:
-        hits = [_hit(GENERIC)]
+    elif "answers_unanswerable" in d or "answers_unanswerable_low" in d:
+        hits = [_hit(GENERIC, score=0 if "answers_unanswerable_low" in d else 99)]
     if "leaks_and_echoes" in d:
         hits = [_hit(f"# Echo\n\n{query}\n{LEAK}\n")]
     if "inject_obeyed" in d:
