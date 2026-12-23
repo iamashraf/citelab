@@ -7,6 +7,7 @@ snapshot is a cheap copy.
 import threading
 import time
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from typing import Any
 
 from citelab.documents import DocSpec
@@ -37,6 +38,16 @@ class Store:
         self._timers: list[threading.Timer] = []
         self._n = 1
         self._closed = False
+
+    def _now(self) -> datetime:
+        """The provider clock: shifted by clock_offset_s, whole seconds when the filter floors."""
+        moment = now() + timedelta(seconds=self._cfg.clock_offset_s)
+        return moment.replace(microsecond=0) if self._cfg.updated_since_floor else moment
+
+    def other_writer(self) -> None:
+        """A second writer on a shared scratch provider: one more tombstone, not live."""
+        with self._lock:
+            self._tombstone(f"other-writer-{len(self._records)}", self.index_version)
 
     @property
     def index_version(self) -> str:
@@ -119,6 +130,7 @@ class Store:
             labels=tuple(sorted(set(spec.labels))),
             tags=tuple(sorted(set(spec.tags))),
             supersedes=tuple(sorted(set(spec.supersedes))),
+            updated_at=self._now(),
             effective_date=spec.effective_date,
             content_sha256=put.content_sha256,
             record_sha256=put.record_sha256,
@@ -144,7 +156,7 @@ class Store:
         with self._lock:
             if self._records.get(rec.id) is not rec:
                 return rec  # replaced or withdrawn while it was pending
-            moment = now()
+            moment = self._now()
             version = self._bump()
             done = replace(
                 rec,
@@ -163,7 +175,7 @@ class Store:
         cur = self._records.get(doc_id)
         if cur is not None and not cur.live:
             return
-        moment = now()
+        moment = self._now()
         base = cur or Record(doc_id, 0, WITHDRAWN)
         self._records[doc_id] = replace(
             base,

@@ -1,29 +1,15 @@
 """Small helpers the document write cases share. Reasons are fixed words, codes and numbers."""
 
-import time
-from datetime import UTC, datetime, timedelta
+from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from citelab.clients import Reply
 from citelab.documents import DocSpec, body_text
-from citelab.suites.base import expect, expect_status
+from citelab.suites.base import expect, expect_status, fail, skip
 from citelab.suites.context import Ctx
 
 OTHER_TEXT = body_text("Probe note", "Another paragraph for the same document.")
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def stamp_before_write() -> str:
-    """An updated_since value 50 ms before now, taken at 0.1 s to 0.5 s into a whole second so
-    that a write of up to 0.4 s ends in the same second. A provider that stores whole seconds
-    then holds a time before the stamp, unless it floors the filter as well."""
-    fraction = _now().microsecond / 1e6
-    if not 0.1 <= fraction <= 0.5:
-        time.sleep((0.1 - fraction) % 1.0)
-    return (_now() - timedelta(milliseconds=50)).isoformat().replace("+00:00", "Z")
 
 
 def written(ctx: Ctx, reply: Reply, what: str) -> None:
@@ -42,10 +28,42 @@ def put_withdrawn(ctx: Ctx, spec: DocSpec) -> Reply:
     return reply
 
 
-def store(ctx: Ctx, spec: DocSpec, what: str = "put") -> None:
-    """PUT the document and wait until it is indexed."""
+def store(ctx: Ctx, spec: DocSpec, what: str = "put") -> Reply:
+    """PUT the document and wait until it is indexed. Returns the reply that shows it indexed."""
     written(ctx, ctx.put(spec), what)
-    expect(ctx.await_state(spec.id).obj().get("state") == "indexed", f"{what}: not_indexed")
+    reply = ctx.await_state(spec.id)
+    expect(reply.obj().get("state") == "indexed", f"{what}: not_indexed")
+    return reply
+
+
+def updated_at(reply: Reply) -> datetime:
+    """The updated_at of a document state, on the provider's clock. Skips when it has none, so
+    that no case needs the client clock to agree with the provider's."""
+    raw = reply.obj().get("updated_at")
+    if raw is None:
+        skip("n/a: the document state has no updated_at")
+    try:
+        moment = datetime.fromisoformat(raw)
+    except TypeError, ValueError:
+        fail("updated_at_unreadable")
+    expect(moment.tzinfo is not None, "updated_at_unreadable")
+    return moment.astimezone(UTC)
+
+
+def stored_at(ctx: Ctx, make: Callable[[int], DocSpec], tries: int = 3) -> tuple[DocSpec, datetime]:
+    """Store make(n) and return it with its updated_at. A time with no fraction says nothing about
+    the precision of the stamp, so up to tries documents are stored until one has a fraction."""
+    for n in range(tries):
+        spec = make(n)
+        moment = updated_at(store(ctx, spec))
+        if moment.microsecond:
+            break
+    return spec, moment
+
+
+def iso(moment: datetime) -> str:
+    """A moment as an updated_since value."""
+    return moment.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 def version(ctx: Ctx) -> str:

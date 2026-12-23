@@ -24,13 +24,37 @@ The suite holds 75 cases for contract v0.3, one or more per provider-side row of
 | I4 | Exactly one new index_version | index_version is opaque, so only a change is checked. |
 | I5 | The exact UTC date boundary | Tomorrow is checked by dry run, two days ahead by refusal. Wrong for a few seconds around midnight UTC. |
 | I7 | A provider backend 5xx is retried | Host side. A failed state cannot be forced. |
-| I8 | updated_since boundary | A future time (I8.4), a time 50 ms before a write (I8.7, E-35), equal filters giving equal lists (I8.7b) and a record 2 s older than the filter (I8.7c) are checked. The exact boundary is not. A provider may floor the filter by at most 1000 ms, never up. I8.7c reads that as: write a record, wait 2 s, take the filter, and the record must not be listed. |
+| I8 | updated_since boundary | A future time (I8.4), a filter equal to a record's updated_at (I8.7, E-35), equal filters giving equal lists for the records the case wrote (I8.7b) and a record 1.2 s older than the filter (I8.7c) are checked. The exact boundary is not. A provider may floor the filter by at most 1000 ms, never up. I8.7c reads that as: a floor of 1.2 s or more lists the record, so a floor of 1.5 s fails and a floor of 1000 ms passes. |
 
 ## Skips on a conformant provider
 
 - S1.2 and S2.2 skip when a burst of calls causes no overload (a fast provider never sheds).
 - I1.8 skips when ingest is on.
 - A case that needs the ingest identity, the third certificate or a log file skips with that reason when the target has none.
+
+## Clock and writers
+
+I8.7, I8.7b, I8.7c and E-35 take every filter from the `updated_at` that the provider reports for a record the case just wrote. I8.7c adds 1.2 s to it, after a 1.2 s wait that keeps the filter in the provider's past. No filter comes from the client clock, so a client and a provider whose clocks differ cause no failure. The cases skip when the document state has no `updated_at`.
+
+A time with no fraction says nothing about the precision of the stamp. Up to three records are written until one has a fraction. A provider that stores whole seconds passes: its filter equals its stamp.
+
+I8.7b compares only the records it wrote, so a second writer on a shared scratch provider does not fail it.
+
+## Listing defects and the cases they fail
+
+One fault can break the same rule twice, so a defect may fail more than its own case. Each extra case is a real break. `tests/suites/test_defect_overlap.py` runs both full suites per defect and asserts this exact set.
+
+| Defect | Fails (contract) | Fails (contract-v0.4) | Why the extra cases |
+|---|---|---|---|
+| updated_since_stamp_floored | I8.7, I8.7b | E-35 | A record at the filter is not listed. I8.7b and E-35 need the same. |
+| updated_since_rounded_up | I8.7, I8.7b | E-35 | The same, by rounding the filter up. |
+| updated_since_floor_3s | I8.7c | none | |
+| updated_since_floor_1500ms | I8.7c | none | |
+| updated_since_ignored | I8.4, I8.7c | none | Nothing is filtered: the future and the older record are both listed. |
+| list_unstable | I8.5, I8.7b | none | A reversed page breaks id order (I8.5) and equal lists (I8.7b). |
+| list_unsorted | I8.5 | none | |
+
+The FakeProvider has two modes for these cases. `updated_since_floor` stores whole-second stamps and floors the filter to the second, as a provider with coarse stamps may. `clock_offset_s` shifts the provider clock. In floored mode the stamp and rounding defects change nothing, because there is no fraction left to lose, so they are tested in the exact mode only.
 
 ## Open question
 

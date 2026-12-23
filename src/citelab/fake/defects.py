@@ -84,6 +84,7 @@ DEFECTS: dict[str, str] = {
     "updated_since_stamp_floored": "I8: the stored time is floored, the filter is not",
     "updated_since_rounded_up": "I8: the filter is rounded up to the next whole second",
     "updated_since_floor_3s": "I8: the filter is floored by 3 s, more than the 1 s a provider may",
+    "updated_since_floor_1500ms": "I8: the filter is floored by 1.5 s, over the 1 s limit",
     "list_unstable": "I8: every second list call comes back in reverse order",
     "list_unsorted": "I8: a list page is not ordered by id",
     "cursor_repeats": "I8: page 2 repeats the last record of page 1",

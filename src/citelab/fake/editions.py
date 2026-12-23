@@ -9,7 +9,7 @@ from dataclasses import replace
 from typing import Any
 
 from citelab.fake.errors import ApiError
-from citelab.fake.records import INDEXED, PENDING, Record, now
+from citelab.fake.records import INDEXED, PENDING, Record
 from citelab.fake.settings import Settings
 from citelab.fake.store import ASYNC_DELAY_S, Ghost, Store
 from citelab.fake.validate import Put, invalid
@@ -216,7 +216,7 @@ class EditionStore(Store):
     def _store(self, put: Put, d: frozenset[str], **extra: Any) -> Record:
         rec = super()._store(put, d, **extra)
         if rec.state == PENDING and rec.keep_superseded and "v4_async_supersede_early" in d:
-            self._retain(rec, self.index_version, now(), d)
+            self._retain(rec, self.index_version, self._now(), d)
         return rec
 
     def _delay(self, rec: Record) -> float:
@@ -232,7 +232,7 @@ class EditionStore(Store):
         with self._lock:
             if self._records.get(rec.id) is not rec:
                 return rec
-            moment, version = now(), self._bump()
+            moment, version = self._now(), self._bump()
             done = replace(rec, state=INDEXED, applied_index_version=version, updated_at=moment)
             self._records[rec.id] = done
             self._prev.pop(rec.id, None)
