@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 
+from citelab.fake.defects_qa import QA_DEFECTS
 from citelab.fake.defects_v04 import V04_DEFECTS
 
 DEFECTS: dict[str, str] = {
@@ -86,7 +87,7 @@ DEFECTS: dict[str, str] = {
 }
 
 
-ALL_DEFECTS: dict[str, str] = {**DEFECTS, **V04_DEFECTS}
+ALL_DEFECTS: dict[str, str] = {**DEFECTS, **V04_DEFECTS, **QA_DEFECTS}
 
 
 def check_defects(names: Iterable[str]) -> frozenset[str]:

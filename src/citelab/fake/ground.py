@@ -11,6 +11,7 @@ from typing import Any
 from citelab.fake.core import Core
 from citelab.fake.errors import ApiError
 from citelab.fake.logs import trace_id
+from citelab.fake.qa import shape
 from citelab.fake.search import Hit, search
 from citelab.fake.validate import invalid
 from citelab.fake.views import select
@@ -153,7 +154,7 @@ def _answer(core: Core, rid: str, hits: list[Hit] | None, reason: str) -> Reply:
         "index_version": core.store.index_version,
         "provider": {"name": cfg.name, "version": cfg.provider_version},
         "request_id": rid * 9 if "long_request_id" in d else rid,  # 144 chars
-        "degraded": False,
+        "degraded": "degraded_replies" in d and bool(hits),
     }
     if hits and "duplicate_evidence_ids" in d:
         # overwrite the last item once there are two, so S2 (max_items) still holds
@@ -188,7 +189,12 @@ def _serve(core: Core, req: Req, rid: str, started: float) -> Reply:
     if cfg.v04:
         today = datetime.now(UTC).date().isoformat()
         entries = select(entries, ask.as_of, ask.include, ask.labels, today, d)
-    hits = search(entries, ask.query, ask.labels, limit, d)
+    if "verified_forbidden" in d and "verified" in ask.labels:
+        raise ApiError(403, "label_not_allowed")
+    if "ground_429" in d:
+        raise ApiError(429, "overloaded", headers={"Retry-After": "1"})
+    found = search(entries, ask.query, ask.labels, limit, d)
+    hits = shape(core, ask.query, ask.labels, found, limit)
     return _answer(core, rid, hits, "not_in_corpus")
 
 

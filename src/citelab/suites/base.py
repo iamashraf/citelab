@@ -73,7 +73,7 @@ class Case:
     id: str  # "I2.3": the CASES.md rule, a dot, a number
     rule: str
     title: str
-    run: Callable[[Ctx], None]
+    run: Callable[[Ctx], str | None]  # a pass may return a fixed reason word
     needs: frozenset[Need]
 
 
@@ -86,7 +86,7 @@ def case(
     """Register a function as a case. The id's rule is the part before the first dot, unless a
     case id that is no CASES.md rule (S-limits-pattern) names its rule."""
 
-    def register(run: Callable[[Ctx], None]) -> Callable[[Ctx], None]:
+    def register(run: Callable[[Ctx], str | None]) -> Callable[[Ctx], str | None]:
         if any(c.id == case_id for c in REGISTRY):
             raise ValueError(f"duplicate case id {case_id}")
         REGISTRY.append(Case(case_id, rule or case_id.split(".")[0], title, run, frozenset(needs)))

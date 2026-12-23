@@ -16,9 +16,10 @@ from citelab.config import Target
 from citelab.documents import body_text
 from citelab.lock import target_lock
 from citelab.record import CaseResult, RunRecord, RunWriter, sanitize_reason
+from citelab.runmeta import run_meta
 from citelab.scratch import Journal, Scratch, ScratchError, doc_id
 from citelab.suites.base import NEED_REASON, Case, CaseFailed, CaseSkipped, Need, Outcome
-from citelab.suites.catalog import REQUIRES, load_suite
+from citelab.suites.catalog import READ_ONLY, REQUIRES, load_suite
 from citelab.suites.context import (
     CONTRACT_ID_PATTERN,
     SEED_LABEL,
@@ -134,7 +135,7 @@ def _run_case(case: Case, ctx: Ctx, skip_reason: str | None) -> CaseResult:
         outcome, reason = Outcome.SKIP, skip_reason
     else:
         try:
-            case.run(ctx)
+            reason = case.run(ctx) or ""
         except CaseSkipped as err:
             outcome, reason = Outcome.SKIP, str(err)
         except CaseFailed as err:
@@ -172,6 +173,7 @@ def _run_suite(
     required = REQUIRES.get(options.suite)
     wrong = required is not None and caps["contract"] != required  # no write to the wrong contract
     writes = minor is not None and clients.has("ingest") and ingest_on and not wrong
+    writes = writes and options.suite not in READ_ONLY
     scratch: Scratch | None = None
     swept = tombstones = 0
     results: list[CaseResult] = []
@@ -208,5 +210,8 @@ def _run_suite(
         citelab_version=__version__,
         scratch={"swept": swept, "tombstones": tombstones, "leftovers": leftovers},
         cases=results,
+        meta=run_meta(
+            options.suite, results, ctx.cache, partial=options.only is not None, writes=writes
+        ),
     )
     return record, writer.finish(record)
