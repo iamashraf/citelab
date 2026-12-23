@@ -55,6 +55,7 @@ class FakeProvider:
         v04: bool = False,
         supersedes_mode: str = "retain",
         score_gated: bool = False,
+        canned: Mapping[str, str] | None = None,
     ):
         cfg = Settings(
             read_token=read_token,
@@ -80,6 +81,7 @@ class FakeProvider:
             v04=v04,
             supersedes_mode=supersedes_mode,
             score_gated=score_gated,
+            canned=dict(canned or {}),
         )
         self._core = Core(cfg, defects)
         self._server = TlsServer(self._core, tls)

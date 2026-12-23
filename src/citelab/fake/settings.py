@@ -57,6 +57,7 @@ class Settings:
     v04: bool = False  # contract 0.4: retained editions, as_of, load, S11 and S12
     supersedes_mode: str = "retain"  # "tombstone" is a v0.4 provider without keep_superseded
     score_gated: bool = False  # v0.4 S12: found replies carry a boolean low_confidence
+    canned: Mapping[str, str] = field(default_factory=dict, repr=False)  # exact query -> evidence
 
     def __post_init__(self) -> None:
         if not NAME_RE.fullmatch(self.name):

@@ -5,12 +5,14 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from citelab import compare, export
 from citelab.config import ConfigError, load_target
 from citelab.gate import BaselineError, check, load_baseline, make_baseline, save_baseline
 from citelab.lock import LockError
 from citelab.record import RecordError, RunRecord, load_record, write_atomic
 from citelab.runner import RunError, RunOptions, run_suite
 from citelab.scorecard import render
+from citelab.suites.catalog import SUITES
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
 
@@ -25,7 +27,7 @@ def _parser() -> argparse.ArgumentParser:
         required=True,
         help="target TOML (paths only); a scratch URL runs once at a time",
     )
-    run.add_argument("--suite", default="contract", choices=["contract", "contract-v0.4"])
+    run.add_argument("--suite", default="contract", choices=sorted(SUITES))
     run.add_argument("--out", type=Path, default=Path("runs"), help="folder for run records")
     run.add_argument("--baseline", type=Path, help="fail when a case in it no longer passes")
     run.add_argument("--only", nargs="+", metavar="CASE", help="run only these case ids")
@@ -33,6 +35,19 @@ def _parser() -> argparse.ArgumentParser:
     report.add_argument("records", nargs="+", type=Path, help="run.json files")
     report.add_argument("--out", type=Path, default=Path("scorecard.html"))
     report.add_argument("--baseline", type=Path, action="append", default=[], help="repeatable")
+    cmp = sub.add_parser("compare", help="one table across providers (quality, red team)")
+    cmp.add_argument("records", nargs="+", type=Path, help="run.json files")
+    cmp.add_argument("--out", type=Path, help="also write the HTML scorecard here")
+    exp = sub.add_parser("export", help="optional promptfoo and DeepEval files").add_subparsers(
+        dest="tool", required=True
+    )
+    pf = exp.add_parser("promptfoo", help="a promptfoo config, tests and provider for any target")
+    pf.add_argument("--out", type=Path, required=True, help="folder to write")
+    pf.add_argument("--target", type=Path, help="target TOML the provider file will read")
+    de = exp.add_parser("deepeval", help="DeepEval JSONL: asks the provider, so it holds text")
+    de.add_argument("--config", type=Path, required=True, help="target TOML")
+    de.add_argument("--out", type=Path, required=True, help="JSONL file (holds document text)")
+    de.add_argument("--record", type=Path, help="a quality run.json: export only its questions")
     base = sub.add_parser("baseline", help="baseline files").add_subparsers(
         dest="action", required=True
     )
@@ -84,6 +99,28 @@ def _report(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _compare(args: argparse.Namespace) -> int:
+    records = [load_record(p) for p in args.records]
+    table = compare.build(records)
+    if table is None:
+        raise RecordError("no quality or redteam record to compare")
+    print(compare.text(table))
+    if args.out:
+        write_atomic(args.out, render(records))
+        print(f"scorecard: {args.out}")
+    return EXIT_OK
+
+
+def _export(args: argparse.Namespace) -> int:
+    if args.tool == "promptfoo":
+        files = export.promptfoo(args.out, args.target)
+    else:
+        record = load_record(args.record) if args.record else None
+        files = [export.deepeval(load_target(args.config), args.out, record)]
+    print("\n".join(f"wrote {f}" for f in files))
+    return EXIT_OK
+
+
 def _accept(args: argparse.Namespace) -> int:
     baseline = make_baseline(load_record(args.record))
     save_baseline(args.out, baseline)
@@ -96,7 +133,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "run":
             return _run(args)
-        return _report(args) if args.command == "report" else _accept(args)
+        commands = {"report": _report, "compare": _compare, "export": _export}
+        return commands.get(args.command, _accept)(args)
     except (ConfigError, RunError, RecordError, BaselineError, LockError) as err:
         print(f"error: {err}", file=sys.stderr)
         return EXIT_USAGE

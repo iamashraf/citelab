@@ -11,6 +11,7 @@ from typing import Any
 from citelab.fake.core import Core
 from citelab.fake.errors import ApiError
 from citelab.fake.logs import trace_id
+from citelab.fake.qa import shape
 from citelab.fake.search import Hit, search
 from citelab.fake.validate import invalid
 from citelab.fake.views import select
@@ -188,7 +189,7 @@ def _serve(core: Core, req: Req, rid: str, started: float) -> Reply:
     if cfg.v04:
         today = datetime.now(UTC).date().isoformat()
         entries = select(entries, ask.as_of, ask.include, ask.labels, today, d)
-    hits = search(entries, ask.query, ask.labels, limit, d)
+    hits = shape(core, ask.query, search(entries, ask.query, ask.labels, limit, d), limit)
     return _answer(core, rid, hits, "not_in_corpus")
 
 

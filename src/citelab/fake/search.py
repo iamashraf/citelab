@@ -38,6 +38,7 @@ def search(
     for rec, ghost in entries:
         mine = set(rec.labels)
         seen = bool(mine & held) if "labels_any" in d else bool(mine) and mine <= held
+        seen = seen or "labels_ignored" in d
         shared = len(wanted & tokens(rec.text)) if seen else 0
         if shared >= MIN_SHARED:
             hits.append(Hit(rec, ghost, shared))
