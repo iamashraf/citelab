@@ -32,6 +32,7 @@ select = ["E", "F", "I", "UP", "B", "SIM", "S"]
 "tests/**" = ["S"]
 "src/citelab/fake/**" = ["S105", "S106"]
 "src/citelab/hostkit/fakes.py" = ["S107"]
+"src/citelab/suites/base.py" = ["S105"]  # the outcome "pass" is not a password
 
 [tool.mypy]
 python_version = "3.14"
