@@ -99,14 +99,15 @@ def test_error_message_has_no_value():
 
 def test_writer_directory_name(tmp_path):
     w = RunWriter(tmp_path, "r1", "My Prov/x", "context", fixed_now)
-    assert w.dir == tmp_path / "20260304T050607-my-prov-x-context"
+    assert w.dir == tmp_path / "20260304T050607-my-prov-x-context-r1"
     assert w.dir.is_dir()
 
 
-def test_writer_refuses_existing_dir(tmp_path):
-    RunWriter(tmp_path, "r1", "p", "s", fixed_now)
+def test_writer_refuses_existing_dir_but_two_runs_in_one_second_coexist(tmp_path):
+    first = RunWriter(tmp_path, "r1", "p", "s", fixed_now)
     with pytest.raises(FileExistsError):
-        RunWriter(tmp_path, "r2", "p", "s", fixed_now)
+        RunWriter(tmp_path, "r1", "p", "s", fixed_now)
+    assert RunWriter(tmp_path, "r2", "p", "s", fixed_now).dir != first.dir
 
 
 def test_partial_results_survive_without_finish(tmp_path):

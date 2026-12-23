@@ -49,6 +49,15 @@ def test_pending_keeps_order_drops_repeats_and_withdrawn(tmp_path):
     assert journal.pending() == ["b", "a"]
 
 
+def test_an_id_written_again_after_a_delete_is_pending_again(tmp_path):
+    journal = Journal(tmp_path / "j.jsonl")
+    for op in ("put", "deleted", "put"):
+        journal.append(op, "a")
+    journal.append("put", "b")
+    journal.append("deleted", "b")
+    assert journal.pending() == ["a"]
+
+
 def test_pending_of_a_missing_journal_is_empty(tmp_path):
     assert Journal(tmp_path / "j.jsonl").pending() == []
 
@@ -107,6 +116,19 @@ def test_cleanup_deletes_every_journalled_id_but_not_withdrawn_ones(tmp_path):
         "/v1/documents/citelab-a?reason=unrouted",
         "/v1/documents/citelab-b?reason=unrouted",
     ]
+
+
+def test_a_held_id_survives_case_cleanups_and_goes_in_the_final_one(tmp_path):
+    s, client = scratch(tmp_path)
+    s.before_put("citelab-seed")
+    s.hold("citelab-seed")
+    s.before_put("citelab-a")
+    assert s.cleanup() == [] and [c[1] for c in client.calls] == [
+        "/v1/documents/citelab-a?reason=unrouted"
+    ]
+    assert s.cleanup() == [] and len(client.calls) == 1  # already deleted: not asked again
+    assert s.cleanup(final=True) == [] and len(client.calls) == 2
+    assert s.journal.pending() == []
 
 
 def test_cleanup_retries_a_transient_failure_then_reports_leftovers(tmp_path, monkeypatch):

@@ -80,6 +80,8 @@ def _seed(ctx: Ctx) -> str | None:
     if ctx.await_state(spec.id).obj().get("state") != "indexed":
         return "not_indexed"
     ctx.seed = spec
+    if ctx.scratch is not None:
+        ctx.scratch.hold(spec.id)
     return None
 
 
@@ -153,8 +155,10 @@ def run_suite(
             result = _run_case(case, ctx, _skip_reason(case, ctx, target, seed_code, minor))
             writer.append_case(result)
             results.append(result)
+            if scratch:
+                scratch.cleanup()
     finally:
-        leftovers = scratch.cleanup() if scratch else []
+        leftovers = scratch.cleanup(final=True) if scratch else []
     record = RunRecord(
         run_id=run_id,
         started=started.isoformat(),

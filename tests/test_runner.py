@@ -187,6 +187,22 @@ def test_the_seed_is_written_indexed_and_cleaned_up(start, suite, tmp_path):
     assert [d for d in fake.documents.values() if d.state != "withdrawn"] == []
 
 
+def test_each_case_starts_with_only_the_seed_in_the_store(start, suite, tmp_path):
+    seen: dict[str, list[str]] = {}
+
+    def writer(ctx: Ctx) -> None:
+        ctx.put(ctx.doc("B1.1"))
+
+    def look(ctx: Ctx) -> None:
+        records = ctx.list().obj()["documents"]
+        seen["live"] = sorted(d["id"] for d in records if d["state"] != "withdrawn")
+
+    suite(mk("B1.1", writer, Need.INGEST), mk("B1.2", look, Need.INGEST))
+    _, target = start()
+    go(target, tmp_path, run_id="c1c1c1")
+    assert seen["live"] == ["citelab-c1c1c1-seed"]
+
+
 def test_a_failed_seed_skips_the_cases_that_need_it_with_a_code(start, suite, tmp_path):
     suite(mk("B3.2", None, Need.SEED), mk("B1.1"))
     _, target = start(ingest_labels=("other",))

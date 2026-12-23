@@ -164,7 +164,8 @@ class RunWriter:
     ):
         stamp = now().astimezone(UTC).strftime("%Y%m%dT%H%M%S")
         self.run_id = run_id
-        self.dir = base_dir / f"{stamp}-{sanitize_name(provider_name)}-{sanitize_name(suite)}"
+        label = f"{sanitize_name(provider_name)}-{sanitize_name(suite)}-{sanitize_name(run_id)}"
+        self.dir = base_dir / f"{stamp}-{label}"  # the run id keeps two runs in one second apart
         self.dir.mkdir(parents=True, exist_ok=False)
         self.cases_path = self.dir / "cases.jsonl"
 

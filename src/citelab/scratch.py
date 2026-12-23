@@ -47,11 +47,13 @@ class Journal:
         """Written ids still to delete, in order. A withdrawn id keeps its tombstone on purpose."""
         if not self.path.exists():
             return []
-        entries = [json.loads(line) for line in self.path.read_text().splitlines() if line]
-        kept = {e["id"] for e in entries if e["op"] == "withdrawn"}
-        return list(
-            dict.fromkeys(e["id"] for e in entries if e["op"] == "put" and e["id"] not in kept)
-        )
+        last: dict[str, str] = {}
+        for line in self.path.read_text().splitlines():
+            entry = json.loads(line)
+            last[entry["id"]] = entry[
+                "op"
+            ]  # the latest word on an id wins: it may be written again
+        return [ident for ident, op in last.items() if op == "put"]
 
 
 def list_documents(client: Requester) -> list[dict]:
@@ -73,6 +75,7 @@ def list_documents(client: Requester) -> list[dict]:
 class Scratch:
     def __init__(self, client: Requester, run_id: str, journal: Journal):
         self.client, self.run_id, self.journal = client, run_id, journal
+        self.held: set[str] = set()
 
     def guard(self) -> list[dict]:
         """Refuse a target that holds a document which is not citelab's. Returns the listing."""
@@ -97,9 +100,22 @@ class Scratch:
     def withdrawn(self, ident: str) -> None:
         self.journal.append("withdrawn", ident)
 
-    def cleanup(self) -> list[str]:
-        """Delete every journalled id. Returns the ids that are still there (ids only)."""
-        return [i for i in self.journal.pending() if not self._delete_unrouted(i)]
+    def hold(self, ident: str) -> None:
+        """Keep this id through the per-case cleanups (the seed): only the final one deletes it."""
+        self.held.add(ident)
+
+    def cleanup(self, final: bool = False) -> list[str]:
+        """Delete the journalled ids, so one case never sees another's documents and the store
+        stays small. Returns the ids that are still there (ids only)."""
+        left = []
+        for ident in self.journal.pending():
+            if ident in self.held and not final:
+                continue
+            if self._delete_unrouted(ident):
+                self.journal.append("deleted", ident)
+            else:
+                left.append(ident)
+        return left
 
     def _delete_unrouted(self, ident: str) -> bool:
         for attempt in range(DELETE_TRIES):
