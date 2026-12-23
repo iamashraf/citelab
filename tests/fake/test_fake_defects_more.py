@@ -1,11 +1,10 @@
 """One case per label, async, listing and log defect (I6 to I8)."""
 
-import time
-
 import pytest
 
 from fake.fake_cases import Case, check, seed
 from fake.fake_docs import FEE, doc, ground, put
+from waiting import settle_async
 
 NEW_FEE = "# Card fees\n\nThe late payment fee is now fifteen pounds for credit cards.\n"
 
@@ -16,7 +15,7 @@ def _list(e, query=""):
 
 def _async_state(e):
     put(e.write, doc())
-    time.sleep(0.4)
+    settle_async(e.p)
     return e.write.get("/v1/documents/fees-cards").json["state"]
 
 

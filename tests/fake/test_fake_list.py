@@ -4,6 +4,7 @@ from urllib.parse import quote
 import pytest
 
 from fake.fake_docs import doc, ground, put
+from waiting import settle_async
 
 PATH = "/v1/documents/fees-cards"
 
@@ -133,11 +134,8 @@ def test_async_put_is_202_pending_then_indexed(make_env):
     assert (pending.status, pending.json["state"]) == (200, "pending")  # only the PUT is 202
     assert ground(e.read).json["status"] == "none"  # not visible while pending
     version = e.p.index_version
-    for _ in range(100):
-        got = e.write.get(PATH)
-        if got.json["state"] == "indexed":
-            break
-        time.sleep(0.02)
+    settle_async(e.p)
+    got = e.write.get(PATH)
     assert got.status == 200 and got.json["applied_index_version"] == e.p.index_version != version
     assert got.json["record_sha256"] == spec.record_sha256() and "poll_after_ms" not in got.json
     assert ground(e.read).json["status"] == "found"
@@ -146,10 +144,10 @@ def test_async_put_is_202_pending_then_indexed(make_env):
 def test_async_supersede_swaps_when_indexed(make_env):
     e = make_env(ingest_async=True)
     put(e.write, doc("old-a"))
-    time.sleep(0.4)
+    settle_async(e.p)
     put(e.write, doc("new-a", supersedes=("old-a",)))
     assert e.p.documents["old-a"].state == "indexed"  # still the live edition while pending
-    time.sleep(0.4)
+    settle_async(e.p)
     assert e.p.documents["old-a"].state == "withdrawn" and e.p.documents["new-a"].state == "indexed"
 
 
@@ -157,7 +155,7 @@ def test_async_delete_while_pending_wins(make_env):
     e = make_env(ingest_async=True)
     put(e.write, doc())
     e.write.delete(PATH)
-    time.sleep(0.4)
+    settle_async(e.p)
     assert e.write.get(PATH).json["state"] == "withdrawn"
     assert ground(e.read).json["status"] == "none"
 

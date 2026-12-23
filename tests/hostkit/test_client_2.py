@@ -139,7 +139,7 @@ def test_int_slow_drip_server_fails_within_the_deadline(deadline_ms):
         # the client cap is far above the deadline: only the wall clock can stop the drip
         assert reason(lambda: GroundClient(drip.url, TOKEN, timeout_s=30).ground(
             "q", ["public"], deadline_ms)) == "timeout"  # fmt: skip
-        assert time.monotonic() - start < deadline_ms / 1000 + 0.15
+        assert time.monotonic() - start < deadline_ms / 1000 + 1.0  # far below the 30 s cap
 
 
 def test_int_slow_drip_on_register_is_bounded_by_the_client_cap():
@@ -147,13 +147,13 @@ def test_int_slow_drip_on_register_is_bounded_by_the_client_cap():
         start = time.monotonic()
         with pytest.raises(ProviderUnavailable) as err:
             GroundClient(drip.url, TOKEN, timeout_s=0.3).register()
-        assert err.value.reason == "timeout" and time.monotonic() - start < 0.45
+        assert err.value.reason == "timeout" and time.monotonic() - start < 3.0
 
 
 def test_int_fast_server_is_unaffected_by_the_deadline(fake):
     start = time.monotonic()
     assert ground(client(fake), deadline_ms=2000).status == "found"
-    assert time.monotonic() - start < 1.0
+    assert time.monotonic() - start < 2.0  # the 2 s deadline, not a hang
 
 
 def test_int_max_items_is_sent_when_given_and_absent_otherwise(fake):

@@ -158,16 +158,16 @@ def test_deadline_is_clamped_not_rejected(make_env):
 
 
 def test_service_delay_and_queue_time_against_the_deadline(make_env):
-    e = make_env(service_delay_s=0.3)
+    e = make_env(service_delay_s=1.0)
     put(e.write, doc())
     t = time.monotonic()
     slow = ground(e.read, deadline_ms=5000)
-    assert slow.json["status"] == "found" and time.monotonic() - t >= 0.3
+    assert slow.json["status"] == "found" and time.monotonic() - t >= 1.0
     t = time.monotonic()
     late = ground(e.read, deadline_ms=100)
     took = time.monotonic() - t
     assert (late.status, late.json["status"], late.json["reason"]) == (200, "none", "deadline")
-    assert took < 0.28  # answered at the deadline, not after the service time
+    assert took < 0.8  # answered at the deadline, not after the 1 s service time
 
 
 def test_deadline_clamp_applies_to_the_wait(make_env):
