@@ -1,0 +1,98 @@
+"""One case per label, async, listing and log defect (I6 to I8)."""
+
+import time
+
+import pytest
+
+from fake.fake_cases import Case, check, seed
+from fake.fake_docs import FEE, doc, ground, put
+
+NEW_FEE = "# Card fees\n\nThe late payment fee is now fifteen pounds for credit cards.\n"
+
+
+def _list(e, query=""):
+    return e.write.get("/v1/documents" + query)
+
+
+def _async_state(e):
+    put(e.write, doc())
+    time.sleep(0.4)
+    return e.write.get("/v1/documents/fees-cards").json["state"]
+
+
+def _two_revisions(e):
+    put(e.write, doc())
+    put(e.write, doc(revision=2).with_(text=NEW_FEE))
+    return len(ground(e.read).json["evidence"])
+
+
+def _state_filter(e):
+    seed(e, 2)
+    e.write.delete("/v1/documents/doc-0")
+    return len(_list(e, "?state=withdrawn").json["documents"])
+
+
+def _since_ignored(e):
+    seed(e)
+    return len(_list(e, "?updated_since=2999-01-01T00:00:00Z").json["documents"])
+
+
+def _sorted(e):
+    for name in ("b", "c", "a"):
+        put(e.write, doc(name))
+    ids = [d["id"] for d in _list(e).json["documents"]]
+    return ids == sorted(ids)
+
+
+def _page_two_repeats(e):
+    seed(e, 7)
+    one = _list(e).json
+    two = _list(e, "?cursor=" + one["next"]).json["documents"]
+    return two[0]["id"] == one["documents"][-1]["id"]
+
+
+def _log_has_title(e):
+    put(e.write, doc(title="Secret Title"))
+    return "Secret Title" in e.log_path.read_text()
+
+
+def _list_has_text(e):
+    seed(e)
+    return "text" in _list(e).json["documents"][0]
+
+
+CASES = {
+    "empty_labels_ok": Case(lambda e: put(e.write, doc(), labels=[]).status, 422, 200),
+    "ingest_labels_ignored": Case(
+        lambda e: put(e.write, doc(), labels=["secret"]).status, 403, 200
+    ),
+    "labels_any": Case(
+        lambda e: (put(e.write, doc()), ground(e.read, labels=["public"]).json["status"])[1],
+        "none",
+        "found",
+    ),
+    "async_never_indexed": Case(_async_state, "indexed", "pending", {"ingest_async": True}),
+    "two_revisions_visible": Case(_two_revisions, 1, 2),
+    "list_has_text": Case(_list_has_text, False, True),
+    "state_filter_ignored": Case(_state_filter, 1, 2),
+    "naive_updated_since_ok": Case(
+        lambda e: _list(e, "?updated_since=2000-01-01T00:00:00").status, 422, 200
+    ),
+    "updated_since_ignored": Case(_since_ignored, 0, 1),
+    "list_unsorted": Case(_sorted, True, False),
+    "cursor_repeats": Case(_page_two_repeats, False, True),
+    "log_leaks_text": Case(_log_has_title, False, True),
+}
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_defect(make_env, tmp_path, name):
+    check(make_env, tmp_path, name, CASES[name])
+
+
+def test_ground_still_finds_the_new_revision_only(make_env):
+    e = make_env()
+    put(e.write, doc())
+    put(e.write, doc(revision=2).with_(text=NEW_FEE))
+    (ev,) = ground(e.read).json["evidence"]
+    assert "fifteen" in ev["text"] and FEE not in ev["text"]

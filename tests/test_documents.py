@@ -65,3 +65,12 @@ def test_body_override_replaces_or_drops_a_field():
 
 def test_body_text_shape():
     assert body_text("Title", "Para.") == "# Title\n\nPara.\n"
+
+
+def test_approved_by_and_source_are_hashed_and_sent_when_set():
+    base = spec()
+    assert spec(approved_by="a").record_sha256() != base.record_sha256()
+    assert spec(source="urn:x").record_sha256() != base.record_sha256()
+    body = spec(approved_by="a", source="urn:x").body()
+    assert body["approved_by"] == "a" and body["source"] == "urn:x"
+    assert "source" not in base.body()

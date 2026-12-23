@@ -1,0 +1,153 @@
+"""POST /v1/ground: validate, queue, search, answer."""
+
+import hashlib
+import secrets
+import time
+from dataclasses import dataclass
+from typing import Any
+
+from citelab.fake.core import Core
+from citelab.fake.errors import ApiError
+from citelab.fake.logs import trace_id
+from citelab.fake.search import Hit, search
+from citelab.fake.validate import invalid
+from citelab.fake.wire import Reply, Req
+
+BODY_LIMIT = 64 * 1024
+FIELDS = {"query", "labels", "deadline_ms", "as_of", "include_superseded", "max_items", "tags"}
+FIELDS |= {"want_draft"}
+NARROWING = ("as_of", "include_superseded", "tags")
+LATE_BY_S = 0.4
+LATE_MAX_DEADLINE_MS = 1000  # a long deadline would only slow every other call
+
+
+@dataclass(frozen=True)
+class Ask:
+    query: str
+    labels: list[str]
+    deadline_ms: int
+    max_items: int | None
+
+
+def _positive(body: dict[str, Any], key: str) -> int:
+    value = body.get(key)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise invalid(key)
+    return value
+
+
+def parse(body: Any, core: Core) -> Ask:
+    cfg, d = core.cfg, core.defects
+    if not isinstance(body, dict):
+        raise invalid(None)
+    if "unknown_field_rejected" in d:
+        for key in body:
+            if key not in FIELDS:
+                raise invalid(key)
+    query, labels = body.get("query"), body.get("labels")
+    if not isinstance(query, str) or not query:
+        raise invalid("query")
+    if not isinstance(labels, list) or not labels or not all(isinstance(x, str) for x in labels):
+        raise invalid("labels")
+    deadline = _positive(body, "deadline_ms")
+    max_items = _positive(body, "max_items") if body.get("max_items") is not None else None
+    if "big_deadline_rejected" in d and deadline > cfg.max_deadline_ms:
+        raise invalid("deadline_ms")
+    if "max_items_rejected" in d and max_items is not None and max_items > cfg.max_items:
+        raise invalid("max_items")
+    flags = cfg.supports_flags()
+    for key in NARROWING:
+        if key in body and not flags[key] and not (key == "as_of" and "narrowing_ignored" in d):
+            raise ApiError(422, "unsupported_field", key)
+    return Ask(query, labels, deadline, max_items)
+
+
+def _title(text: str) -> str:
+    first = text.split("\n", 1)[0]
+    return first[2:].strip() if first.startswith("# ") else ""
+
+
+def _evidence(core: Core, hit: Hit) -> dict[str, Any]:
+    rec, d = hit.record, core.defects
+    ident = f"{core.cfg.name}:{rec.id}@{rec.effective_date}"
+    if hit.ghost:
+        ident += f"#r{rec.revision}"
+    if "unstable_evidence_ids" in d:
+        ident += f"#{secrets.token_hex(3)}"
+    # a plain utf-8 hash: the contract's NFKC and whitespace normalisation is not applied here
+    digest = hashlib.sha256(rec.text.encode("utf-8", "surrogatepass")).hexdigest()
+    return {
+        "id": ident,
+        "text": rec.text,
+        "document_id": rec.id,
+        "title": _title(rec.text),
+        "labels": list(rec.labels),
+        "effective_date": rec.effective_date,
+        "superseded_by": None,
+        "sha256": "0" * 64 if "sha_mismatch_evidence" in d else digest,
+        "score": float(hit.score),
+    }
+
+
+def _answer(core: Core, rid: str, hits: list[Hit] | None, reason: str) -> Reply:
+    cfg, d = core.cfg, core.defects
+    body: dict[str, Any] = {
+        "status": "found" if hits else "none",
+        "evidence": [_evidence(core, h) for h in hits or []],
+        "index_version": core.store.index_version,
+        "provider": {"name": cfg.name, "version": cfg.provider_version},
+        "request_id": rid,
+        "degraded": False,
+    }
+    if hits and "duplicate_evidence_ids" in d:
+        # overwrite the last item once there are two, so S2 (max_items) still holds
+        copy = dict(body["evidence"][0])
+        body["evidence"][-1:] = [copy] if len(body["evidence"]) > 1 else [body["evidence"][0], copy]
+    if not hits and "none_without_reason" not in d:
+        body["reason"] = reason
+    if "notes_not_list" in d:
+        body["notes"] = "rerank_skipped"
+    return Reply(200, body)
+
+
+def _serve(core: Core, req: Req, rid: str, started: float) -> Reply:
+    cfg, d = core.cfg, core.defects
+    ask = parse(req.read_json(BODY_LIMIT), core)
+    if len(ask.query) > cfg.max_query_chars and "long_query_found" not in d:
+        return _answer(core, rid, None, "input_too_long")
+    budget_ms = min(ask.deadline_ms, cfg.max_deadline_ms)
+    if "late_reply" in d and budget_ms <= LATE_MAX_DEADLINE_MS:
+        core.stopping.wait(budget_ms / 1000 + LATE_BY_S)
+    elif cfg.service_delay_s > 0:
+        remaining = started + budget_ms / 1000 - time.monotonic()
+        if remaining < cfg.service_delay_s:
+            core.stopping.wait(max(remaining, 0))
+            return _answer(core, rid, None, "deadline")
+        core.stopping.wait(cfg.service_delay_s)
+    clamped = ask.max_items or cfg.max_items
+    limit = clamped if "max_items_not_clamped" in d else min(clamped, cfg.max_items)
+    hits = search(core.store.searchable(d), ask.query, ask.labels, limit, d)
+    return _answer(core, rid, hits, "not_in_corpus")
+
+
+def handle(core: Core, req: Req) -> Reply:
+    started = time.monotonic()
+    rid = secrets.token_hex(8)
+    trace = trace_id(req.headers.get("traceparent")) or "-"
+    status = 500
+    try:
+        if not core.enter():
+            retry = {} if "shed_without_retry_after" in core.defects else {"Retry-After": "1"}
+            raise ApiError(429, "overloaded", headers=retry)
+        try:
+            reply = _serve(core, req, rid, started)
+        finally:
+            core.leave()
+        status = reply.status
+        return reply
+    except ApiError as err:
+        err.request_id = rid
+        status = err.status
+        raise
+    finally:
+        core.log.ground(None if "no_trace_log" in core.defects else trace, rid, status)

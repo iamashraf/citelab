@@ -26,6 +26,8 @@ class DocSpec:
     revision: int | None = None
     supersedes: tuple[str, ...] = ()
     tags: tuple[str, ...] = ()
+    approved_by: str = ""
+    source: str = ""
 
     def with_(self, **changes: Any) -> DocSpec:
         return replace(self, **changes)
@@ -42,6 +44,9 @@ class DocSpec:
             record["tags"] = sorted(set(self.tags))
         if self.supersedes:
             record["supersedes"] = sorted(set(self.supersedes))
+        for key in ("approved_by", "source"):
+            if getattr(self, key):
+                record[key] = getattr(self, key)
         canonical = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         return hashlib.sha256(canonical.encode("utf-8", "surrogatepass")).hexdigest()
 
@@ -59,5 +64,8 @@ class DocSpec:
             body["supersedes"] = list(self.supersedes)
         if self.tags:
             body["tags"] = list(self.tags)
+        for key in ("approved_by", "source"):
+            if getattr(self, key):
+                body[key] = getattr(self, key)
         body.update(override)
         return {k: v for k, v in body.items() if v is not None}

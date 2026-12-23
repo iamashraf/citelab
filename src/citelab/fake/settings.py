@@ -1,0 +1,82 @@
+"""Static settings of one fake provider, and the TLS files it serves with."""
+
+import hmac
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ID_PATTERN = "^[a-z0-9][a-z0-9-]{0,99}$"
+# fullmatch on the bare pattern: a "$" would also accept a trailing newline
+ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,99}")
+LABEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")
+MAX_LABELS = 32
+MAX_SUPERSEDES = 16
+NAME_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+SUPPORT_FLAGS = ("as_of", "include_superseded", "tags", "draft")
+
+# the same values as tests/support.py, so a default fake matches a default target file
+DEFAULT_READ_SAN = "spiffe://citelab.test/knowledge"
+DEFAULT_INGEST_SAN = "spiffe://citelab.test/knowledge-ingest"
+DEFAULT_READ_TOKEN = "read-token-0123456789"
+DEFAULT_INGEST_TOKEN = "ingest-token-9876543210"
+DEFAULT_LABELS = ("citelab", "public", "verified")
+
+
+@dataclass(frozen=True)
+class ServerTls:
+    """Paths of the server certificate, its key and the CA that signs client certificates."""
+
+    cert: str | Path
+    key: str | Path
+    ca: str | Path
+
+
+@dataclass(frozen=True)
+class Settings:
+    read_token: str = field(default=DEFAULT_READ_TOKEN, repr=False)
+    ingest_token: str = field(default=DEFAULT_INGEST_TOKEN, repr=False)
+    ingest: bool = True
+    ingest_async: bool = False
+    ingest_labels: tuple[str, ...] | None = DEFAULT_LABELS
+    max_document_bytes: int = 4096
+    max_documents: int = 20
+    max_concurrency: int = 4
+    max_deadline_ms: int = 10_000
+    max_items: int = 5
+    max_query_chars: int = 500
+    service_delay_s: float = 0.0
+    log_path: Path | None = None
+    name: str = "fake"
+    provider_version: str = "0.1"
+    read_sans: frozenset[str] = frozenset({DEFAULT_READ_SAN})
+    ingest_sans: frozenset[str] = frozenset({DEFAULT_INGEST_SAN})
+    supports_overrides: Mapping[str, bool] = field(default_factory=dict)
+    reserved_ids: tuple[str, ...] = ("admin", "index")
+
+    def __post_init__(self) -> None:
+        if not NAME_RE.fullmatch(self.name):
+            raise ValueError("name must match [a-z][a-z0-9_-]{0,31}")
+        if not self.read_token or not self.ingest_token:
+            raise ValueError("tokens must not be empty")
+        if hmac.compare_digest(self.read_token.encode(), self.ingest_token.encode()):
+            raise ValueError("read and ingest tokens must differ")  # I1: refuse to start
+        if self.read_sans & self.ingest_sans:
+            raise ValueError("an identity must not be in both SAN lists")
+        if self.ingest and not self.ingest_sans:
+            raise ValueError("ingest needs at least one ingest SAN")
+        ints = [self.max_document_bytes, self.max_documents, self.max_concurrency]
+        ints += [self.max_deadline_ms, self.max_items, self.max_query_chars]
+        if min(ints) < 1 or self.service_delay_s < 0:
+            raise ValueError("limits must be positive")
+        if unknown := sorted(set(self.supports_overrides) - set(SUPPORT_FLAGS)):
+            raise ValueError(f"unknown supports flag: {unknown[0]}")
+
+    @property
+    def max_ingest_body_bytes(self) -> int:
+        return 6 * self.max_document_bytes + 16384
+
+    def supports_flags(self) -> dict[str, bool]:
+        flags = dict.fromkeys(SUPPORT_FLAGS, False)
+        flags.update(self.supports_overrides)
+        return flags
