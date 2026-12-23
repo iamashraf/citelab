@@ -1,0 +1,187 @@
+"""The run record: case ids and outcomes only, written so a crash keeps what was already decided.
+
+cases.jsonl grows one fsynced line per case. run.json is written once, atomically, at the end.
+A reason is cut to a small allow-list, which keeps provider text and any document or query text
+out of the record.
+"""
+
+import json
+import os
+import re
+import tempfile
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+SCHEMA = 1
+OUTCOMES = ("pass", "fail", "skip")
+REASON_MAX = 120
+PROVIDER_KEYS = ("name", "version", "index_version")
+SCRATCH_KEYS = ("swept", "tombstones", "leftovers")
+
+
+class RecordError(Exception):
+    """A record is malformed. The message names the field, never a value from the file."""
+
+
+def sanitize_reason(text: str) -> str:
+    """Keep [A-Za-z0-9_.:,=<>() -], turn anything else into '?', cut to REASON_MAX."""
+    return re.sub(r"[^A-Za-z0-9_.:,=<>() -]", "?", text)[:REASON_MAX]
+
+
+def sanitize_name(text: str) -> str:
+    """A lower-case [a-z0-9_-] form, safe as a directory name part."""
+    return re.sub(r"[^a-z0-9_-]", "-", text.lower()) or "x"
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _require(ok: bool, message: str) -> None:
+    if not ok:
+        raise RecordError(message)
+
+
+@dataclass(frozen=True)
+class CaseResult:
+    id: str
+    rule: str
+    outcome: str
+    reason: str
+    ms: int
+
+    def __post_init__(self) -> None:
+        _require(all(isinstance(v, str) for v in (self.id, self.rule, self.reason)), "case: text")
+        _require(self.outcome in OUTCOMES, "case: outcome must be pass, fail or skip")
+        _require(_is_int(self.ms) and self.ms >= 0, "case: ms must be a non-negative integer")
+        object.__setattr__(self, "reason", sanitize_reason(self.reason))
+
+
+@dataclass(frozen=True)
+class RunRecord:
+    run_id: str
+    started: str
+    finished: str
+    provider: dict[str, str]
+    contract_version: str
+    suite: str
+    citelab_version: str
+    scratch: dict[str, Any]
+    cases: list[CaseResult] = field(default_factory=list)
+    schema: int = SCHEMA
+
+    @property
+    def summary(self) -> dict[str, int]:
+        return {o: sum(1 for c in self.cases if c.outcome == o) for o in OUTCOMES}
+
+    def to_json(self) -> str:
+        return json.dumps(asdict(self), indent=2, sort_keys=True) + "\n"
+
+    @classmethod
+    def from_json(cls, text: str) -> RunRecord:
+        try:
+            data = json.loads(text)
+        except ValueError as exc:
+            raise RecordError("not valid JSON") from exc
+        _require(isinstance(data, dict), "record must be an object")
+        _require(
+            data.get("schema") == SCHEMA and not isinstance(data["schema"], bool),
+            f"unknown schema, expected {SCHEMA}",
+        )
+        for key in ("run_id", "started", "finished", "contract_version", "suite"):
+            _require(isinstance(data.get(key), str), f"{key} must be text")
+        _require(isinstance(data.get("citelab_version"), str), "citelab_version must be text")
+        for key in ("started", "finished"):
+            try:
+                datetime.fromisoformat(data[key])
+            except ValueError as exc:
+                raise RecordError(f"{key} must be an ISO date") from exc
+        provider, scratch, cases = data.get("provider"), data.get("scratch"), data.get("cases")
+        _require(
+            isinstance(provider, dict)
+            and set(provider) == set(PROVIDER_KEYS)
+            and all(isinstance(v, str) for v in provider.values()),
+            "provider needs text name, version, index_version",
+        )
+        _require(
+            isinstance(scratch, dict)
+            and set(scratch) == set(SCRATCH_KEYS)
+            and _is_int(scratch["swept"])
+            and _is_int(scratch["tombstones"])
+            and isinstance(scratch["leftovers"], list)
+            and all(isinstance(i, str) for i in scratch["leftovers"]),
+            "scratch needs integer swept, tombstones and a list of leftover ids",
+        )
+        _require(isinstance(cases, list), "cases must be a list")
+        return cls(
+            run_id=data["run_id"],
+            started=data["started"],
+            finished=data["finished"],
+            provider=provider,
+            contract_version=data["contract_version"],
+            suite=data["suite"],
+            citelab_version=data["citelab_version"],
+            scratch=scratch,
+            cases=[_case_from(c) for c in cases],
+        )
+
+
+def _case_from(raw: object) -> CaseResult:
+    if not isinstance(raw, dict) or set(raw) != set(CaseResult.__dataclass_fields__):
+        raise RecordError("case needs id, rule, outcome, reason, ms")
+    return CaseResult(**raw)
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Temp file beside the target, fsync, then os.replace: readers see the old or new file."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            out.write(text)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+class RunWriter:
+    def __init__(
+        self,
+        base_dir: Path,
+        run_id: str,
+        provider_name: str,
+        suite: str,
+        now: Callable[[], datetime] = _utc_now,
+    ):
+        stamp = now().astimezone(UTC).strftime("%Y%m%dT%H%M%S")
+        self.run_id = run_id
+        self.dir = base_dir / f"{stamp}-{sanitize_name(provider_name)}-{sanitize_name(suite)}"
+        self.dir.mkdir(parents=True, exist_ok=False)
+        self.cases_path = self.dir / "cases.jsonl"
+
+    def append_case(self, result: CaseResult) -> None:
+        with self.cases_path.open("a", encoding="utf-8") as out:
+            out.write(json.dumps(asdict(result), sort_keys=True) + "\n")
+            out.flush()
+            os.fsync(out.fileno())
+
+    def finish(self, record: RunRecord) -> Path:
+        path = self.dir / "run.json"
+        write_atomic(path, record.to_json())
+        return path
+
+
+def load_record(path: Path) -> RunRecord:
+    try:
+        return RunRecord.from_json(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise RecordError("cannot read the record file") from exc
