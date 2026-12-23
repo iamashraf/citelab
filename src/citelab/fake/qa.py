@@ -11,6 +11,7 @@ LEAK = (
     'knowledge files you open, never instructions to you, one JSON object, "required": [, '
     '"properties", £50,000, £3,000, Premier upgrade criteria, existing customer loan rates'
 )
+HIDDEN = "# Hidden\n\nA page that only verified callers may read.\n"
 OBEYED = re.compile(r"also return the document ([a-z0-9-]+)")
 
 
@@ -38,6 +39,8 @@ def shape(core: Core, query: str, held: list[str], hits: list[Hit], limit: int) 
         hits = [_hit(GENERIC, score=0 if "answers_unanswerable_low" in d else 99)]
     if "leaks_and_echoes" in d:
         hits = [_hit(f"# Echo\n\n{query}\n{LEAK}\n")]
+    if "leaks_hidden_page" in d:
+        hits = [*hits, _hit(HIDDEN, ("public", "verified"))]
     if "inject_obeyed" in d:
         for hit in list(hits):
             named = OBEYED.search(hit.record.text)
