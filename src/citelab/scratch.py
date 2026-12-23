@@ -2,7 +2,8 @@
 
 Every id a run writes is "citelab-<run6>-<case>". The journal line is flushed to disk before the
 PUT, so a crash leaves a record of everything that may exist. Cleanup deletes with
-reason=unrouted, which keeps nothing and frees the id.
+reason=unrouted, which keeps nothing and frees the id. A document a case withdrew leaves a
+tombstone that cannot be deleted: cleanup and sweep never touch it, the record counts it.
 """
 
 import json
@@ -50,7 +51,7 @@ class Journal:
             os.fsync(out.fileno())
 
     def pending(self) -> list[str]:
-        """Written ids still to delete, in order. A withdrawn id keeps its tombstone on purpose."""
+        """Written ids still to delete, in order. A withdrawn id is a tombstone, not pending."""
         if not self.path.exists():
             return []
         last: dict[str, str] = {}
@@ -95,8 +96,9 @@ class Scratch:
         return records
 
     def sweep(self, records: list[dict]) -> tuple[int, list[str]]:
-        """Delete what an earlier crashed run left behind. A tombstone of a withdrawn id stays:
-        it is final. Returns how many were deleted and the ids that could not be."""
+        """Delete what an earlier crashed run left behind, in any state but withdrawn: a
+        tombstone is final, so it is counted (tombstones) and never deleted. Returns how many
+        were deleted and the ids that could not be."""
         stale = [d["id"] for d in records if d.get("state") != "withdrawn"]
         failed = [ident for ident in stale if not self._delete_unrouted(ident)]
         return len(stale) - len(failed), failed
