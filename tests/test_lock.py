@@ -85,8 +85,10 @@ def test_a_lock_held_by_another_process_is_refused_and_a_crashed_one_is_taken_ov
     env = {**os.environ, "XDG_STATE_HOME": str(state_home)}
     child = subprocess.Popen([sys.executable, "-c", HOLDER, URL], env=env,
                              stdout=subprocess.PIPE, text=True)  # fmt: skip
+    stdout = child.stdout
+    assert stdout is not None
     try:
-        assert child.stdout.readline().strip() == "ready"
+        assert stdout.readline().strip() == "ready"
         with pytest.raises(LockError, match="another run"), target_lock(URL):
             pass
         child.send_signal(signal.SIGKILL)  # no cleanup runs: the file stays behind
@@ -97,7 +99,7 @@ def test_a_lock_held_by_another_process_is_refused_and_a_crashed_one_is_taken_ov
     finally:
         child.kill()
         child.wait()
-        child.stdout.close()
+        stdout.close()
 
 
 def test_a_symlink_at_the_lock_path_is_refused(state_home, tmp_path):
