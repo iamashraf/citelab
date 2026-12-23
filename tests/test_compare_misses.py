@@ -2,11 +2,12 @@
 
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 
 from citelab import compare, misses
 from citelab.cli import main
-from citelab.record import CaseResult, load_record
+from citelab.record import CaseResult, is_error, load_record
 from run_factory import make_record
 
 DATA = Path(__file__).parent / "data"
@@ -16,13 +17,14 @@ PASS = ("correct", "refused")
 MISS = ("declined", "wrong", "answered_anyway")
 
 
-def quality(name, rows):
-    """rows: (id, rule, word, confidence) per case."""
+def quality(name, rows, gated=True):
+    """rows: (id, rule, word, confidence) per case. gated: meta score_gated, None leaves it out."""
     cases = [
         CaseResult(i, rule, "pass" if w in PASS else "fail", w, 10, conf)
         for i, rule, w, conf in rows
     ]
-    return make_record(cases, name=name, suite="quality", contract="0.4")
+    rec = make_record(cases, name=name, suite="quality", contract="0.4")
+    return replace(rec, meta={} if gated is None else {"score_gated": gated})
 
 
 def rows_of(*records):
@@ -45,12 +47,64 @@ def test_wrong_and_false_answers_split_by_confidence():
     ])  # fmt: skip
     r = rows_of(rec)
     assert r["Wrong"] == [compare.rate(3, 4)]
-    assert r["Wrong, confident"] == [compare.rate(1, 4)]
-    assert r["Wrong, flagged"] == [compare.rate(2, 4)]
-    assert r["Wrong, unconfirmed (part of flagged)"] == [compare.rate(1, 4)]
+    assert r["Wrong, confident (false)"] == [compare.rate(1, 4)]
+    assert r["Wrong, flagged (true)"] == [compare.rate(1, 4)]
+    assert r["Wrong, unconfirmed (no flag)"] == [compare.rate(1, 4)]
+    assert r["Wrong, host falls back (flagged or unconfirmed)"] == [compare.rate(2, 4)]
     assert r["False-answer rate"] == [compare.rate(2, 3)]
-    assert r["False answer, confident"] == [compare.rate(1, 3)]
-    assert r["False answer, flagged"] == [compare.rate(1, 3)]
+    assert r["False answer, confident (false)"] == [compare.rate(1, 3)]
+    assert r["False answer, flagged (true)"] == [compare.rate(1, 3)]
+    assert r["False answer, unconfirmed (no flag)"] == [compare.rate(0, 3)]
+
+
+def test_a_provider_that_is_not_score_gated_has_its_misses_unconfirmed_never_flagged():
+    rec = quality("a", [("Q-1", "basic", "wrong", "unconfirmed"), ("Q-2", "basic", "correct", "")],
+                  gated=False)  # fmt: skip
+    r = rows_of(rec)
+    assert r["Wrong, confident (false)"] == ["n/a: not score_gated"]
+    assert r["Wrong, flagged (true)"] == ["n/a: not score_gated"]
+    assert r["Wrong, unconfirmed (no flag)"] == [compare.rate(1, 2)]
+    assert r["Wrong, host falls back (flagged or unconfirmed)"] == [compare.rate(1, 2)]
+
+
+def test_a_record_that_cannot_say_if_it_is_gated_shows_n_a():
+    r = rows_of(quality("a", [("Q-1", "basic", "wrong", "flagged")], gated=None))
+    for key in ("confident (false)", "flagged (true)", "unconfirmed (no flag)"):
+        assert r[f"Wrong, {key}"] == ["n/a"], key
+
+
+def test_a_schema_1_record_with_no_misses_still_shows_n_a():
+    old = load_record(OLD[0])
+    rec = replace(old, cases=[c for c in old.cases if c.reason == "correct"])
+    r = rows_of(rec)
+    assert r["Wrong, confident (false)"] == ["n/a"] and r["Wrong, flagged (true)"] == ["n/a"]
+
+
+def test_correct_of_all_asked_counts_errors_and_errors_show_a_rate():
+    rec = quality("a", [
+        ("Q-1", "basic", "correct", "confident"), ("Q-2", "basic", "error", ""),
+        ("Q-3", "basic", "error: TypeError", ""), ("Q-4", "basic", "wrong", "flagged"),
+    ])  # fmt: skip
+    r = rows_of(rec)
+    assert r["Correct"] == [compare.rate(1, 2)]
+    assert r["Correct (of all asked)"] == [compare.rate(1, 4)]
+    assert r["Errors (incl. deadline)"] == [f"2 ({compare.rate(2, 4)})"]
+    assert r["Outcomes basic"] == ["correct 1, declined 0, wrong 1, false answer 0, error 2"]
+
+
+def test_a_case_exception_is_an_error_not_a_miss_in_the_id_lists():
+    rec = quality("a", [("Q-1", "basic", "correct", "confident"),
+                        ("Q-2", "basic", "error: TypeError", "")])  # fmt: skip
+    assert "error (1): Q-2" in misses.text(compare.quality_runs([rec]))
+    assert is_error("error") and is_error("error: TypeError") and not is_error("wrong")
+
+
+def test_the_example_rate_in_the_docs_is_the_real_string():
+    real = compare.rate(90, 116)
+    root = Path(__file__).parent.parent
+    for name in ("README.md", "docs/results-template.md", "src/citelab/compare.py"):
+        assert real in (root / name).read_text(), name
+        assert "69.0-84.6" not in (root / name).read_text(), name
 
 
 def test_errors_stay_out_of_every_denominator_and_have_their_own_row():
@@ -61,12 +115,12 @@ def test_errors_stay_out_of_every_denominator_and_have_their_own_row():
     r = rows_of(rec)
     assert r["Correct"] == [compare.rate(1, 1)] and r["Correctly none"] == [compare.rate(1, 1)]
     assert r["Class basic"] == [compare.rate(1, 1)]
-    assert r["Errors (incl. deadline)"] == ["2"]
+    assert r["Errors (incl. deadline)"] == [f"2 ({compare.rate(2, 4)})"]
 
 
 def test_every_rate_row_shows_the_interval_and_n():
     r = rows_of(*(load_record(p) for p in OLD))
-    rates = [c for cells in r.values() for c in cells if "%" in c]
+    rates = [c for k, cells in r.items() if not k.startswith("Errors") for c in cells if "%" in c]
     assert rates and all(RATE.match(c) for c in rates)
 
 
@@ -74,10 +128,11 @@ def test_an_old_record_shows_the_flag_split_as_n_a():
     r = rows_of(load_record(OLD[0]))
     assert r["Wrong"] == [compare.rate(12, 116)]
     for key in (
-        "Wrong, confident",
-        "Wrong, flagged",
-        "False answer, confident",
-        "False answer, flagged",
+        "Wrong, confident (false)",
+        "Wrong, flagged (true)",
+        "Wrong, unconfirmed (no flag)",
+        "False answer, confident (false)",
+        "False answer, flagged (true)",
     ):
         assert r[key] == ["n/a"], key
 
@@ -85,7 +140,10 @@ def test_an_old_record_shows_the_flag_split_as_n_a():
 def test_real_records_use_error_free_denominators():
     r = rows_of(*(load_record(p) for p in OLD))  # citemind then citetrail (3 errors)
     assert r["Correct"][0].endswith("n=116") and r["Correct"][1].endswith("n=113")
-    assert r["Errors (incl. deadline)"] == ["0", "3"]
+    assert r["Errors (incl. deadline)"] == [
+        f"0 ({compare.rate(0, 236)})",
+        f"3 ({compare.rate(3, 236)})",
+    ]
 
 
 def test_outcomes_per_class_count_correct_declined_wrong_and_false_answer():
@@ -121,6 +179,17 @@ def test_missed_ids_by_type_then_shared_and_unique_on_ids_both_answered():
     # Q-4 and Q-5 had an error at one provider, so neither is judged shared or unique
     assert "Missed by every provider (1): Q-1" in out
     assert "Missed by alpha only (2): Q-2, Q-3" in out and "Missed by beta only (1): Q-10" in out
+
+
+def test_ids_left_out_are_counted_when_a_provider_has_no_answer_for_them():
+    a = quality("a", [("Q-1", "basic", "wrong", "flagged"), ("Q-2", "basic", "wrong", "flagged"),
+                      ("Q-9", "basic", "wrong", "flagged")])  # fmt: skip
+    b = quality("b", [("Q-1", "basic", "wrong", "flagged"), ("Q-2", "basic", "error", "")])
+    out = misses.text(compare.quality_runs([a, b]))
+    assert "2 ids left out: not run or error at some provider" in out
+    assert "left out" in compare.html([a, b])
+    assert "left out" not in misses.text(compare.quality_runs([a]))
+    assert "left out" not in misses.text(compare.quality_runs([a, replace(a, run_id="r2")]))
 
 
 def test_one_provider_has_no_shared_section():

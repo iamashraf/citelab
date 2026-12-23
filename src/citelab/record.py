@@ -24,7 +24,7 @@ PROVIDER_KEYS = ("name", "version", "index_version")
 SCRATCH_KEYS = ("swept", "tombstones", "leftovers")
 META_KEYS = {  # run facts a table needs, each a short fixed value, never text from a provider
     "dataset_sha256": str, "invalid_run": bool, "partial": bool, "mode": str,
-    "degraded_found": int, "skipped": dict,
+    "degraded_found": int, "skipped": dict, "score_gated": bool,
 }  # fmt: skip
 
 
@@ -40,6 +40,11 @@ def sanitize_reason(text: str) -> str:
 def sanitize_name(text: str) -> str:
     """A lower-case [a-z0-9_-] form, safe as a directory name part."""
     return re.sub(r"[^a-z0-9_-]", "-", text.lower()) or "x"
+
+
+def is_error(reason: str) -> bool:
+    """A case that raised or got no usable reply: "error", or "error: TypeError" for a crash."""
+    return reason.startswith("error")
 
 
 def _is_int(value: object) -> bool:
@@ -101,7 +106,7 @@ class RunRecord:
             raise RecordError("not valid JSON") from exc
         _require(isinstance(data, dict), "record must be an object")
         _require(
-            data.get("schema") in SCHEMAS and not isinstance(data["schema"], bool),
+            type(data.get("schema")) is int and data["schema"] in SCHEMAS,
             f"unknown schema, expected one of {SCHEMAS}",
         )
         for key in ("run_id", "started", "finished", "contract_version", "suite"):

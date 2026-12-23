@@ -7,7 +7,7 @@ answered_anyway or leaked. An error is not a miss: the provider gave no answer t
 import re
 from html import escape
 
-from citelab.record import CaseResult, RunRecord
+from citelab.record import CaseResult, RunRecord, is_error
 
 MISS_LABELS = {
     "declined": "declined",
@@ -35,7 +35,7 @@ def outcomes(cases: list[CaseResult]) -> str:
         f"correct {count(*CORRECT)}, declined {count('declined')}, "
         f"wrong {count('wrong')}, false answer {count('answered_anyway')}"
     )
-    errors = count("error")
+    errors = sum(1 for c in cases if is_error(c.reason))
     return f"{text}, error {errors}" if errors else text
 
 
@@ -46,16 +46,26 @@ def _ids(cases: list[CaseResult], *words: str) -> list[str]:
 def by_type(record: RunRecord) -> dict[str, list[str]]:
     """Label -> ids, a label only when it has an id. Errors come last."""
     found = {label: _ids(record.cases, word) for word, label in MISS_LABELS.items()}
-    found["error"] = _ids(record.cases, "error")
+    found["error"] = sorted((c.id for c in record.cases if is_error(c.reason)), key=natural)
     return {label: ids for label, ids in found.items() if ids}
+
+
+def _common(runs: dict[str, RunRecord]) -> set[str]:
+    """Ids every provider answered: run, not skipped and not an error."""
+    answered = [{c.id for c in r.cases if c.outcome != "skip" and not is_error(c.reason)}
+                for r in runs.values()]  # fmt: skip
+    return set.intersection(*answered) if answered else set()
+
+
+def left_out(runs: dict[str, RunRecord]) -> int:
+    """How many ids some provider ran but not every provider answered (not run, skipped, error)."""
+    return len({c.id for r in runs.values() for c in r.cases} - _common(runs))
 
 
 def split(runs: dict[str, RunRecord]) -> tuple[list[str], dict[str, list[str]]]:
     """Ids missed by every provider, and per provider the ids only it missed. Only ids that every
     provider answered count: an error at one provider says nothing about the others."""
-    answered = [{c.id for c in r.cases if c.outcome != "skip" and c.reason != "error"}
-                for r in runs.values()]  # fmt: skip
-    common = set.intersection(*answered) if answered else set()
+    common = _common(runs)
     missed = {
         p: {c.id for c in r.cases if c.reason in MISS_LABELS} & common for p, r in runs.items()
     }
@@ -65,15 +75,22 @@ def split(runs: dict[str, RunRecord]) -> tuple[list[str], dict[str, list[str]]]:
     return sorted(every, key=natural), {p: ids for p, ids in alone.items() if ids}
 
 
-def _sections(runs: dict[str, RunRecord]) -> list[tuple[str, list[tuple[str, list[str]]]]]:
-    """(heading, [(label with count, ids)]) blocks: one per provider, then shared and unique."""
-    blocks = [
+def _line(label: str, ids: list[str] | None) -> str:
+    return label if ids is None else f"{label}: {', '.join(ids) or '-'}"
+
+
+def _sections(runs: dict[str, RunRecord]) -> list[tuple[str, list[tuple[str, list[str] | None]]]]:
+    """(heading, [(label with count, ids)]) blocks: one per provider, then shared and unique.
+    Ids None: a plain line."""
+    blocks: list[tuple[str, list[tuple[str, list[str] | None]]]] = [
         (p, [(f"{k} ({len(v)})", v) for k, v in by_type(runs[p]).items()]) for p in sorted(runs)
     ]
     if len(runs) > 1:
         every, alone = split(runs)
-        rows = [(f"{EVERY} ({len(every)})", every)]
+        rows: list[tuple[str, list[str] | None]] = [(f"{EVERY} ({len(every)})", every)]
         rows += [(f"Missed by {p} only ({len(ids)})", ids) for p, ids in sorted(alone.items())]
+        if out := left_out(runs):
+            rows.append((f"{out} ids left out: not run or error at some provider", None))
         blocks.append((SHARED_HEAD, rows))
     return blocks
 
@@ -84,7 +101,7 @@ def text(runs: dict[str, RunRecord]) -> str:
         return ""
     lines = [HEAD]
     for heading, rows in _sections(runs):
-        lines += ["", heading, *(f"  {label}: {', '.join(ids) or '-'}" for label, ids in rows)]
+        lines += ["", heading, *(f"  {_line(k, v)}" for k, v in rows)]
     return "\n".join(lines)
 
 
@@ -94,9 +111,7 @@ def html(runs: dict[str, RunRecord]) -> str:
         return ""
     body = "".join(
         f"<h3>{escape(heading)}</h3><ul>"
-        + "".join(
-            f"<li>{escape(label)}: {escape(', '.join(ids) or '-')}</li>" for label, ids in rows
-        )
+        + "".join(f"<li>{escape(_line(k, v))}</li>" for k, v in rows)
         + "</ul>"
         for heading, rows in _sections(runs)
     )

@@ -1,6 +1,7 @@
 """The confidence word, record schema 2 (schema 1 still loads), and the broken-fake check."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -17,23 +18,36 @@ GATED: dict[str, Any] = {"v04": True, "score_gated": True}
 
 
 @pytest.mark.parametrize(
-    ("body", "gated", "word"),
+    ("body", "word"),
     [
-        ({"low_confidence": True}, True, "flagged"),
-        ({"low_confidence": True}, False, "flagged"),
-        ({"low_confidence": True, "degraded": True}, True, "flagged"),
-        ({"low_confidence": False}, True, "confident"),
-        ({"low_confidence": False}, False, "confident"),
-        ({"low_confidence": False, "degraded": True}, True, "unconfirmed"),
-        ({"low_confidence": False, "degraded": True}, False, "confident"),
-        ({}, True, "unconfirmed"),  # S12: absent is never read as false
-        ({}, False, "unconfirmed"),
-        ({"low_confidence": "false"}, True, "unconfirmed"),  # a string is not a boolean
-        ({"low_confidence": 0}, True, "unconfirmed"),
+        ({"low_confidence": True}, "flagged"),
+        ({"low_confidence": True, "degraded": True}, "flagged"),
+        ({"low_confidence": False}, "confident"),
+        ({"low_confidence": False, "degraded": True}, "unconfirmed"),  # E-70, any provider
+        ({}, "unconfirmed"),  # S12: absent is never read as false
+        ({"low_confidence": "false"}, "unconfirmed"),  # a string is not a boolean
+        ({"low_confidence": 0}, "unconfirmed"),
     ],
 )
-def test_confidence_word(body, gated, word):
-    assert confidence(body, gated) == word
+def test_confidence_word(body, word):
+    assert confidence(body) == word
+
+
+@pytest.mark.parametrize("gated", [True, False])
+def test_the_run_meta_stores_score_gated(gated):
+    from citelab.runmeta import run_meta
+
+    meta = run_meta("quality", [], {}, partial=False, writes=False, gated=gated)
+    assert meta["score_gated"] is gated
+    rec = replace(make_record(), meta=meta)
+    assert RunRecord.from_json(rec.to_json()).meta["score_gated"] is gated
+
+
+def test_a_record_without_score_gated_still_loads_and_a_float_schema_is_refused():
+    rec = make_record([CaseResult("Q-1", "basic", "fail", "wrong", 1, "flagged")])
+    assert "score_gated" not in RunRecord.from_json(rec.to_json()).meta
+    with pytest.raises(RecordError):
+        RunRecord.from_json(rec.to_json().replace('"schema": 2,', '"schema": 2.0,'))
 
 
 def test_a_case_defaults_to_unknown_and_rejects_an_unknown_word():
@@ -87,22 +101,24 @@ def test_the_good_gated_fake_passes_and_its_misses_split_by_the_flag(tmp_path, p
         assert words(runs[label], "wrong") == {label}
         assert words(runs[label], "answered_anyway") == {label}
     rows = {k: [dict(compare.build([r]).rows)[k][0] for r in runs.values()] for k in (  # type: ignore[union-attr]
-        "Wrong, confident", "Wrong, flagged", "False answer, confident", "False answer, flagged",
+        "Wrong, confident (false)", "Wrong, flagged (true)",
+        "False answer, confident (false)", "False answer, flagged (true)",
     )}  # fmt: skip
     for key, (confident, flagged) in rows.items():
         assert confident != flagged, key
-    assert rows["Wrong, confident"][0].startswith("100.0%")
-    assert rows["Wrong, flagged"][1].startswith("100.0%")
-    assert rows["False answer, flagged"][0].startswith("0.0%")
+    assert rows["Wrong, confident (false)"][0].startswith("100.0%")
+    assert rows["Wrong, flagged (true)"][1].startswith("100.0%")
+    assert rows["False answer, flagged (true)"][0].startswith("0.0%")
 
 
 def test_a_provider_that_sends_no_flag_has_every_miss_unconfirmed(tmp_path, pki, ids):
     rec, _ = run_qr("quality", tmp_path, pki, ids, ("wrong_evidence",), v04=True)
     assert words(rec, "wrong") == {"unconfirmed"}
     rows = dict(compare.build([rec]).rows)  # type: ignore[union-attr]
-    assert rows["Wrong, confident"][0].startswith("0.0%")
-    assert rows["Wrong, flagged"][0].startswith("100.0%")
-    assert rows["Wrong, unconfirmed (part of flagged)"][0].startswith("100.0%")
+    assert rec.meta["score_gated"] is False
+    assert rows["Wrong, confident (false)"] == ["n/a: not score_gated"]
+    assert rows["Wrong, flagged (true)"] == ["n/a: not score_gated"]
+    assert rows["Wrong, unconfirmed (no flag)"][0].startswith("100.0%")
 
 
 def test_a_degraded_none_leaves_no_confidence_behind_for_the_next_case(tmp_path, pki, ids):

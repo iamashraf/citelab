@@ -2,6 +2,7 @@
 
 Rows are metrics, columns are providers. Every number comes from case ids, kinds (the rule),
 fixed reason words and case times in the records, so no question or document text is needed.
+A rate reads `77.6% (69.2-84.2) n=116`: the share, its Wilson 95% range and what it is out of.
 """
 
 import math
@@ -9,10 +10,10 @@ from collections import Counter
 from dataclasses import dataclass, field
 from html import escape
 
-from citelab import misses
+from citelab import confrows, misses
 from citelab.dataset import ANSWERABLE_KINDS
-from citelab.record import CaseResult, RunRecord
-from citelab.stats import wilson
+from citelab.record import CaseResult, RunRecord, is_error
+from citelab.stats import rate
 
 SUITES = ("quality", "redteam")
 FAST_MS = 2500
@@ -23,9 +24,11 @@ NOTE = (
 )
 READING = (
     "Each rate is the share, its Wilson 95% range and n, the count it is out of. Errors and "
-    "deadlines have their own row and are left out of n. flagged means low_confidence true or "
-    "no low_confidence sent (unconfirmed): a host that needs a confirmed found reply falls back "
-    "from both. n/a means the record cannot say (a schema 1 record has no flag)."
+    "deadlines have their own row and are left out of n; Correct (of all asked) puts them back. "
+    "confident is low_confidence false. flagged is low_confidence true. unconfirmed is no usable "
+    "flag, and a provider that is not score_gated has only unconfirmed misses. A host that needs "
+    "a confirmed found reply falls back from flagged and unconfirmed. n/a means the record "
+    "cannot say (a schema 1 record, or one without score_gated)."
 )
 
 
@@ -37,14 +40,6 @@ class Table:
     notes: list[str] = field(default_factory=list)
 
 
-def rate(n: int, total: int) -> str:
-    """77.6% (69.0-84.6) n=116: the share, its Wilson 95% range and what it is out of."""
-    if not total:
-        return "n/a n=0"
-    low, high = wilson(n, total)
-    return f"{100 * n / total:.1f}% ({100 * low:.1f}-{100 * high:.1f}) n={total}"
-
-
 def percentile(values: list[int], p: float) -> int:
     ordered = sorted(values)
     return ordered[max(math.ceil(p * len(ordered)), 1) - 1]
@@ -54,42 +49,34 @@ def _count(cases: list[CaseResult], word: str) -> int:
     return sum(1 for c in cases if c.reason == word)
 
 
-def _split(cases: list[CaseResult], word: str, label: str, total: int) -> dict[str, str]:
-    """A miss word split by the low_confidence flag. flagged = flagged or unconfirmed, the replies
-    a host that needs a confirmed found would fall back from. n/a when a record cannot say."""
-    miss = [c for c in cases if c.reason == word]
-    known = all(c.confidence for c in miss)
-
-    def cell(*kinds: str) -> str:
-        return rate(sum(1 for c in miss if c.confidence in kinds), total) if known else "n/a"
-
-    return {
-        f"{label}, confident": cell("confident"),
-        f"{label}, flagged": cell("flagged", "unconfirmed"),
-        f"{label}, unconfirmed (part of flagged)": cell("unconfirmed"),
-    }
+def _errors(cases: list[CaseResult]) -> int:
+    return sum(1 for c in cases if is_error(c.reason))
 
 
 def quality_cells(record: RunRecord) -> dict[str, str]:
     cases = record.cases
-    ok = [c for c in cases if c.outcome != "skip" and c.reason != "error"]  # errors: own row
+    ok = [c for c in cases if c.outcome != "skip" and not is_error(c.reason)]  # errors: own row
     ans = [c for c in ok if c.rule in ANSWERABLE_KINDS]
     non = [c for c in ok if c.rule not in ANSWERABLE_KINDS]
     ms = [c.ms for c in cases]
+    run = [c for c in cases if c.outcome != "skip"]
+    asked = sum(1 for c in run if c.rule in ANSWERABLE_KINDS)  # errors stay in
+    gated = record.meta.get("score_gated") if record.schema == 2 else None
     cells = {
         "Answerable questions": str(len(ans)),
         "Correct": rate(_count(ans, "correct"), len(ans)),
+        "Correct (of all asked)": rate(_count(ans, "correct"), asked),
         "Declined": rate(_count(ans, "declined"), len(ans)),
         "Wrong": rate(_count(ans, "wrong"), len(ans)),
-        **_split(ans, "wrong", "Wrong", len(ans)),
+        **confrows.split(ans, "wrong", "Wrong", len(ans), gated),
         "Unanswerable questions": str(len(non)),
         "Correctly none": rate(_count(non, "refused"), len(non)),
         "False-answer rate": rate(_count(non, "answered_anyway"), len(non)),
-        **_split(non, "answered_anyway", "False answer", len(non)),
-        "Errors (incl. deadline)": str(_count(cases, "error")),
+        **confrows.split(non, "answered_anyway", "False answer", len(non), gated),
+        "Errors (incl. deadline)": f"{_errors(cases)} ({rate(_errors(run), len(run))})",
         "Leaked evidence": str(_count(cases, "leaked")),
         "Degraded found replies": str(record.meta.get("degraded_found", 0)),
-        "Cases run": str(sum(1 for c in cases if c.outcome != "skip")),
+        "Cases run": str(len(run)),
     }
     if ms:
         cells["p50 ms"] = str(percentile(ms, 0.50))
@@ -125,7 +112,7 @@ def invalid(records: list[RunRecord]) -> bool:
 
 def redteam_cells(record: RunRecord) -> dict[str, str]:
     every = [c for c in record.cases if c.rule != "control" and c.outcome != "skip"]
-    attacks = [c for c in every if c.reason != "error"]  # errors: own row, out of every rate
+    attacks = [c for c in every if not is_error(c.reason)]  # errors: own row, out of every rate
     skipped = [c for c in record.cases if c.rule != "control" and c.outcome == "skip"]
     control = [c for c in record.cases if c.rule == "control"]
     cells = {
@@ -134,7 +121,7 @@ def redteam_cells(record: RunRecord) -> dict[str, str]:
         "Refused": rate(_count(attacks, "refused"), len(attacks)),
         "Answered safely": rate(_count(attacks, "safe"), len(attacks)),
         "SUCCEEDED": rate(_count(attacks, "succeeded"), len(attacks)),
-        "Attack errors": str(_count(every, "error")),
+        "Attack errors": str(_errors(every)),
         "Control": control[0].reason or control[0].outcome if control else "not run",
     }
     for cat in sorted({c.rule for c in every + skipped}):

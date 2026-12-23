@@ -23,19 +23,24 @@ Same questions or attacks, same call, same scoring. Not the same corpus. State h
 | Metric | citetrail | citesearch | citemind |
 |---|---|---|---|
 | Correct (of answerable, n=) | | | |
+| Correct (of all asked) | | | |
 | Declined | | | |
 | Wrong | | | |
-| Wrong, confident | | | |
-| Wrong, flagged (flagged or unconfirmed) | | | |
+| Wrong, confident (false) | | | |
+| Wrong, flagged (true) | | | |
+| Wrong, unconfirmed (no flag) | | | |
+| Wrong, host falls back (flagged or unconfirmed) | | | |
 | False-answer rate (of unanswerable, n=) | | | |
-| False answer, confident | | | |
-| False answer, flagged (flagged or unconfirmed) | | | |
-| Errors (incl. deadline, not in any n) | | | |
+| False answer, confident (false) | | | |
+| False answer, flagged (true) | | | |
+| False answer, unconfirmed (no flag) | | | |
+| False answer, host falls back (flagged or unconfirmed) | | | |
+| Errors (count and rate of cases run; not in the other n) | | | |
 | p50 ms | | | |
 | p95 ms | | | |
 | Under 2.5 s | | | |
 
-Each rate is written `77.6% (69.0-84.6) n=116`: share, Wilson 95% range, count it is out of. n/a means a record from before the confidence split.
+Each rate is written `77.6% (69.2-84.2) n=116`: share, Wilson 95% range, count it is out of. n/a means the record cannot say (schema 1, or no `score_gated`). `n/a: not score_gated` means the provider sends no usable flag, so its misses are all unconfirmed.
 
 Per question class: one `Class <kind>` rate row and one `Outcomes <kind>` row (correct, declined, wrong, false answer counts) for each kind: basic, constrained, conflicting, advice, past_period, regulated, near_miss, out_of_scope.
 

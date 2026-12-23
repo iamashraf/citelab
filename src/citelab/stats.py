@@ -5,6 +5,14 @@ import math
 Z95 = 1.96
 
 
+def rate(n: int, total: int) -> str:
+    """77.6% (69.2-84.2) n=116: the share, its Wilson 95% range and what it is out of."""
+    if not total:
+        return "n/a n=0"
+    low, high = wilson(n, total)
+    return f"{100 * n / total:.1f}% ({100 * low:.1f}-{100 * high:.1f}) n={total}"
+
+
 def wilson(k: int, n: int, z: float = Z95) -> tuple[float, float]:
     """The 95% interval (as fractions) for k successes in n trials. No trials: the whole range."""
     if not 0 <= k <= n:

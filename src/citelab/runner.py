@@ -212,7 +212,12 @@ def _run_suite(
         scratch={"swept": swept, "tombstones": tombstones, "leftovers": leftovers},
         cases=results,
         meta=run_meta(
-            options.suite, results, ctx.cache, partial=options.only is not None, writes=writes
+            options.suite,
+            results,
+            ctx.cache,
+            partial=options.only is not None,
+            writes=writes,
+            gated=ctx.supports.get("score_gated") is True,
         ),
     )
     return record, writer.finish(record)

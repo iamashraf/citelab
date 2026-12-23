@@ -60,13 +60,13 @@ def grade(answerable: bool, needles: list[str], reply: Reply) -> str:
     return "correct" if contains_all(" ".join(texts), needles) else "wrong"
 
 
-def confidence(body: dict, gated: bool) -> str:
-    """S12 for a found reply: flagged (low_confidence true), confident (exactly false, and on a
-    gated provider not degraded) or unconfirmed. Absent or not a boolean is never read as false."""
+def confidence(body: dict) -> str:
+    """S12 and E-70 for a found reply: flagged (low_confidence true), confident (exactly false and
+    not degraded) or unconfirmed. Absent or not a boolean is never read as false."""
     low = body.get("low_confidence")
     if low is True:
         return "flagged"
-    if low is False and not (gated and body.get("degraded") is True):
+    if low is False and body.get("degraded") is not True:
         return "confident"
     return "unconfirmed"
 
@@ -80,9 +80,7 @@ def _case_for(question: dict) -> Callable[[Ctx], str | None]:
         if reply.obj().get("status") == "found" and reply.obj().get("degraded") is True:
             ctx.cache["degraded_found"] = ctx.cache.get("degraded_found", 0) + 1
         if word in ("correct", "wrong", "answered_anyway"):
-            ctx.cache["confidence"] = confidence(
-                reply.obj(), ctx.supports.get("score_gated") is True
-            )
+            ctx.cache["confidence"] = confidence(reply.obj())
         if word not in PASSES:
             fail(word)
         return word
