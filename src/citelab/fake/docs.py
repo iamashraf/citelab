@@ -2,7 +2,7 @@
 
 import base64
 import binascii
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from urllib.parse import unquote
 
 from citelab.fake.auth import authorize
@@ -175,6 +175,15 @@ def list_documents(core: Core, req: Req) -> Reply:
         if "updated_since_stamp_floored" in d:
             # the defect: the stored time loses its fraction and the filter keeps its own
             rows = [r for r in rows if r.updated_at.replace(microsecond=0) >= since]
+        elif "updated_since_rounded_up" in d:
+            whole = since.replace(microsecond=0)
+            rows = [
+                r
+                for r in rows
+                if r.updated_at >= whole + timedelta(seconds=bool(since.microsecond))
+            ]
+        elif "updated_since_floor_3s" in d:
+            rows = [r for r in rows if r.updated_at >= since - timedelta(seconds=3)]
         else:
             # updated_since_floor: the filter loses its fraction, as in citetrail
             cut = since.replace(microsecond=0) if core.cfg.updated_since_floor else since
@@ -182,7 +191,9 @@ def list_documents(core: Core, req: Req) -> Reply:
     if after is not None:
         rows = [r for r in rows if (r.id >= after if "cursor_repeats" in d else r.id > after)]
     page = rows[:PAGE_SIZE]
-    shown = page[::-1] if "list_unsorted" in d else page
+    core.lists += 1
+    flipped = "list_unsorted" in d or ("list_unstable" in d and core.lists % 2 == 0)
+    shown = page[::-1] if flipped else page
     version = core.store.index_version
     views = [r.view(version, with_text="list_has_text" in d) for r in shown]
     if "v4_list_no_links" in d:

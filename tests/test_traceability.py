@@ -10,7 +10,7 @@ from suites.checks_roles_validate import CHECKS as ROLES
 
 ROOT = Path(__file__).resolve().parent.parent
 NO_PROVIDER_CHECK = {"B2"}  # CASES.md: provider-side check is "n/a" (host behaviour only)
-CASE_ID = re.compile(r"[BSI]\d+\.\d+(\.[a-z_]+)?|S-limits-pattern")
+CASE_ID = re.compile(r"[BSI]\d+\.\d+[a-z]?(\.[a-z_]+)?|S-limits-pattern")
 EM_DASH = chr(0x2014)
 
 

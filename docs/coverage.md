@@ -1,6 +1,6 @@
 # What the contract suite covers
 
-The suite holds 73 cases for contract v0.3, one or more per provider-side row of `contract/v0.3/CASES.md`. Run `uv run citelab run --config target.toml --suite contract` to list them with their outcome. Each case is shown to fail against a deliberately broken FakeProvider (`tests/suites/checks_*.py`), and `tests/test_traceability.py` checks that every rule has a case.
+The suite holds 75 cases for contract v0.3, one or more per provider-side row of `contract/v0.3/CASES.md`. Run `uv run citelab run --config target.toml --suite contract` to list them with their outcome. Each case is shown to fail against a deliberately broken FakeProvider (`tests/suites/checks_*.py`), and `tests/test_traceability.py` checks that every rule has a case.
 
 ## Rules without a provider-side case
 
@@ -24,7 +24,7 @@ The suite holds 73 cases for contract v0.3, one or more per provider-side row of
 | I4 | Exactly one new index_version | index_version is opaque, so only a change is checked. |
 | I5 | The exact UTC date boundary | Tomorrow is checked by dry run, two days ahead by refusal. Wrong for a few seconds around midnight UTC. |
 | I7 | A provider backend 5xx is retried | Host side. A failed state cannot be forced. |
-| I8 | updated_since boundary | A future time and a time 50 ms before a write are checked (I8.7, E-35). The exact boundary is not. |
+| I8 | updated_since boundary | A future time (I8.4), a time 50 ms before a write (I8.7, E-35), equal filters giving equal lists (I8.7b) and a record 2 s older than the filter (I8.7c) are checked. The exact boundary is not. A provider may floor the filter by at most 1000 ms, never up. I8.7c reads that as: write a record, wait 2 s, take the filter, and the record must not be listed. |
 
 ## Skips on a conformant provider
 
