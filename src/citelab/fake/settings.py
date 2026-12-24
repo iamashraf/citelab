@@ -62,6 +62,7 @@ class Settings:
     contract: str = ""  # reported capabilities.contract instead of 0.3 or 0.4, for a later minor
     supersedes_mode: str = "retain"  # "tombstone" is a v0.4 provider without keep_superseded
     score_gated: bool = False  # v0.4 S12: found replies carry a boolean low_confidence
+    evidence_budget: bool = False  # contract 0.5: max_evidence_chars and max_evidence_tokens
     canned: Mapping[str, str] = field(default_factory=dict, repr=False)  # exact query -> evidence
     canned_labels: Mapping[str, tuple[str, ...]] = field(default_factory=dict, repr=False)
 

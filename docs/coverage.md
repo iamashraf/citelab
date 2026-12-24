@@ -179,3 +179,7 @@ Quality and red team records carry `meta`: `dataset_sha256` (of the question or 
 - Nothing ran against a real provider. All results come from the offline FakeProvider.
 - DeepEval 4.3.7 loaded the exported file (`add_test_cases_from_json_file`), made with a stubbed provider. No DeepEval metric was run.
 - Whether a provider answers 403 to a label the read identity may not use. For S02 and for the probe that is an `error` (the run says so), until the contract says otherwise.
+
+# What the contract-v0.5 suite covers
+
+`--suite contract-v0.5` holds 13 cases, V5-1 to V5-13 of `contract/v0.5/CASES.md`. It runs on contract 0.5 or later. V5-1 to V5-12 skip with "n/a: no evidence_budget" unless `supports.evidence_budget` is true, and V5-13 runs only then. Each of V5-1 to V5-12 fails against a broken FakeProvider in evidence_budget mode (`tests/suites/checks_v05.py`). V5-13 has no failing fake. `baselines/fake-v05.json` is the exact gate for the good fake.

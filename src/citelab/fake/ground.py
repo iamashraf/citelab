@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
 
+from citelab.fake.budget import CHARS_PER_TOKEN, fit
 from citelab.fake.core import Core
 from citelab.fake.errors import ApiError
 from citelab.fake.logs import trace_id
@@ -35,6 +36,7 @@ class Ask:
     max_items: int | None
     as_of: str | None = None
     include: bool = False
+    budget: int | None = None
 
 
 def _positive(body: dict[str, Any], key: str) -> int:
@@ -67,7 +69,26 @@ def parse(body: Any, core: Core) -> Ask:
     for key in NARROWING:
         if key in body and not flags[key] and not (key == "as_of" and "narrowing_ignored" in d):
             raise ApiError(422, "unsupported_field", key)
-    return Ask(query, labels, deadline, max_items, *_editions(body, core))
+    return Ask(query, labels, deadline, max_items, *_editions(body, core), _budget(body, core))
+
+
+def _budget(body: dict[str, Any], core: Core) -> int | None:
+    """v0.5 V5: the smaller of max_evidence_chars and max_evidence_tokens times 4, or None."""
+    d, sizes = core.defects, {}
+    if not core.cfg.evidence_budget:
+        return None
+    for key, scale in (("max_evidence_chars", 1), ("max_evidence_tokens", CHARS_PER_TOKEN)):
+        if key in body:
+            try:
+                sizes[key] = _positive(body, key) * (
+                    1 if "v5_tokens_not_multiplied" in d else scale
+                )
+            except ApiError:
+                if "v5_invalid_budget_ignored" not in d:
+                    raise
+    if "v5_both_use_chars" in d and "max_evidence_chars" in sizes:
+        return sizes["max_evidence_chars"]
+    return min(sizes.values(), default=None)
 
 
 def _editions(body: dict[str, Any], core: Core) -> tuple[str | None, bool]:
@@ -119,18 +140,22 @@ def _title(text: str) -> str:
     return first[2:].strip() if first.startswith("# ") else ""
 
 
-def _evidence(core: Core, hit: Hit) -> dict[str, Any]:
+def _evidence(core: Core, hit: Hit, sized: tuple[str, bool, bool] | None = None) -> dict[str, Any]:
     rec, d = hit.record, core.defects
     ident = f"{core.cfg.name}:{rec.id}@{rec.effective_date}"
     if hit.ghost:
         ident += f"#r{rec.revision}"
     if "unstable_evidence_ids" in d:
         ident += f"#{secrets.token_hex(3)}"
+    text = sized[0] if sized else rec.text
+    if sized and "v5_id_changes_with_budget" in d:
+        ident += f"#b{len(text)}"
     # a plain utf-8 hash: the contract's NFKC and whitespace normalisation is not applied here
-    digest = hashlib.sha256(rec.text.encode("utf-8", "surrogatepass")).hexdigest()
+    whole = rec.text if "v5_sha_whole_doc" in d else text
+    digest = hashlib.sha256(whole.encode("utf-8", "surrogatepass")).hexdigest()
     out = {
         "id": ident,
-        "text": rec.text,
+        "text": text,
         "document_id": rec.id,
         "title": _title(rec.text),
         "labels": list(rec.labels),
@@ -143,14 +168,55 @@ def _evidence(core: Core, hit: Hit) -> dict[str, Any]:
         out["valid_until"] = rec.valid_until
         if "v4_evidence_no_links" in d:
             out["superseded_by"] = out["valid_until"] = None
+        if sized and "v5_edition_links_dropped" in d:
+            out["superseded_by"] = out["valid_until"] = None
+    if sized:
+        out["evidence_truncated"], out["exceeds_budget"] = sized[1], sized[2]
+        if "v5_truncated_always" in d:
+            out["evidence_truncated"] = True
+        if "v5_flags_strings" in d:
+            out["evidence_truncated"], out["exceeds_budget"] = str(sized[1]), str(sized[2])
     return out
 
 
-def _answer(core: Core, rid: str, hits: list[Hit] | None, reason: str) -> Reply:
+def _items(core: Core, hits: list[Hit], ask: Ask | None) -> tuple[list[dict[str, Any]], bool]:
+    """The evidence of a reply, and whether a budget left an item out (V1)."""
+    d = core.defects
+    if ask is None or ask.budget is None:
+        items = [_evidence(core, h) for h in hits]
+        if "v5_fields_without_budget" in d:
+            for item in items:
+                item.update(evidence_truncated=False, exceeds_budget=False)
+        return items, False
+    room, items, left_out = ask.budget, [], False
+    for hit in hits:
+        text = hit.record.text
+        if "v5_budget_ignored" in d or (
+            "v5_edition_whole_text" in d and hit.record.superseded_by is not None
+        ):
+            items.append(_evidence(core, hit, (text, False, False)))
+            continue
+        sized = ("", True, True) if room < 10 and "v5_empty_at_tiny" in d else None
+        sized = sized or fit(text, ask.query, room, not items)
+        if sized is None:
+            left_out = True
+            continue
+        if "v5_inserted_words" in d and sized[1]:
+            sized = ("[excerpt] " + sized[0], *sized[1:])
+        if "v5_budget_per_item" not in d:
+            room -= len(sized[0])
+        items.append(_evidence(core, hit, sized))
+    return items, left_out and "v5_no_truncated_note" not in d
+
+
+def _answer(
+    core: Core, rid: str, hits: list[Hit] | None, reason: str, ask: Ask | None = None
+) -> Reply:
     cfg, d = core.cfg, core.defects
+    items, left_out = _items(core, hits or [], ask)
     body: dict[str, Any] = {
         "status": "found" if hits else "none",
-        "evidence": [_evidence(core, h) for h in hits or []],
+        "evidence": items,
         "index_version": core.store.index_version,
         "provider": {"name": cfg.name, "version": cfg.provider_version},
         "request_id": rid * 9 if "long_request_id" in d else rid,  # 144 chars
@@ -164,6 +230,8 @@ def _answer(core: Core, rid: str, hits: list[Hit] | None, reason: str) -> Reply:
         _confidence(core, body, hits)
     if not hits and "none_without_reason" not in d:
         body["reason"] = reason
+    if left_out:
+        body["notes"] = ["truncated"]
     if "notes_not_list" in d:
         body["notes"] = "rerank_skipped"
     return Reply(200, body)
@@ -195,7 +263,9 @@ def _serve(core: Core, req: Req, rid: str, started: float) -> Reply:
         raise ApiError(429, "overloaded", headers={"Retry-After": "1"})
     found = search(entries, ask.query, ask.labels, limit, d)
     hits = shape(core, ask.query, ask.labels, found, limit)
-    return _answer(core, rid, hits, "not_in_corpus")
+    if "v5_status_changes_with_budget" in d and ask.budget == 1:
+        hits = []
+    return _answer(core, rid, hits, "not_in_corpus", ask)
 
 
 def handle(core: Core, req: Req) -> Reply:

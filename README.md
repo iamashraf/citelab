@@ -45,13 +45,14 @@ Flags: `--only CASE...` runs chosen cases. `--baseline FILE` turns on the regres
 |---|---|---|
 | Contract v0.3 | `contract` | Done, 75 cases (`docs/coverage.md` lists what is not tested) |
 | Contract v0.4 | `contract-v0.4` | Done, 66 cases, skips every case unless the provider reports contract 0.4 (`docs/coverage.md`) |
+| Contract v0.5 | `contract-v0.5` | Done, 13 cases (evidence budget), skips every case unless the provider reports contract 0.5 or later (`docs/coverage.md`) |
 | Quality | `quality` | Done, 236 questions, read only, scored by gold strings (`docs/coverage.md`) |
 | Live regressions | `live-regressions` | 7 questions a real caller or a fix must keep right, read only, same scoring, kept apart so quality baselines stay comparable |
 | Red team | `redteam` | Done, 38 attacks and a control, counted per OWASP LLM category |
 | Load | none yet | Planned |
 | Resilience | none yet | Planned |
 
-Rules live in `contract/v0.3/CASES.md` and `contract/v0.4/CASES.md`.
+Rules live in `contract/v0.3/CASES.md`, `contract/v0.4/CASES.md` and `contract/v0.5/CASES.md`.
 
 ## Reading the comparison
 

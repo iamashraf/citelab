@@ -1,5 +1,6 @@
 """GET /v1/capabilities."""
 
+from citelab.fake.budget import CHARS_PER_TOKEN
 from citelab.fake.core import Core
 from citelab.fake.settings import ID_PATTERN
 from citelab.fake.wire import Reply
@@ -27,7 +28,7 @@ def capabilities(core: Core) -> Reply:
     body: dict[str, object] = {
         "contract": "v0.3"
         if "bad_contract_version" in d
-        else (cfg.contract or ("0.4" if cfg.v04 else "0.3")),
+        else (cfg.contract or ("0.5" if cfg.evidence_budget else "0.4" if cfg.v04 else "0.3")),
         "provider": {"name": cfg.name, "version": cfg.provider_version},
         "provenance": "quotable",
         "labels": list(cfg.ingest_labels or ("public", "verified")),
@@ -51,6 +52,10 @@ def capabilities(core: Core) -> Reply:
         if cfg.score_gated:
             supports["score_gated"] = True
         body["load"] = _load(core)
+    if cfg.evidence_budget:
+        supports["evidence_budget"] = True
+        if "v5_no_chars_per_token" not in d:
+            limits["evidence_chars_per_token"] = CHARS_PER_TOKEN
     if "no_index_version" in d:
         del body["index_version"]
     return Reply(200, body)

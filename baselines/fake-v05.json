@@ -1,0 +1,21 @@
+{
+  "contract_version": "0.5",
+  "passing": [
+    "V5-1",
+    "V5-10",
+    "V5-11",
+    "V5-12",
+    "V5-2",
+    "V5-3",
+    "V5-4",
+    "V5-5",
+    "V5-6",
+    "V5-7",
+    "V5-8",
+    "V5-9"
+  ],
+  "provider": "fake",
+  "run_id": "4ce41a",
+  "schema": 1,
+  "suite": "contract-v0.5"
+}
