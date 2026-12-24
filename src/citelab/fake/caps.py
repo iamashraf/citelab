@@ -1,5 +1,6 @@
 """GET /v1/capabilities."""
 
+from citelab.fake import latency
 from citelab.fake.budget import CHARS_PER_TOKEN
 from citelab.fake.core import Core
 from citelab.fake.settings import ID_PATTERN
@@ -10,7 +11,8 @@ def _load(core: Core) -> dict[str, object]:
     """S11 and rev 7: a provider with no admission queue says queue_max 0 and queue_depth 0."""
     depth = 3 if "v4_load_inconsistent" in core.defects else 0
     return {
-        "queue_depth": depth, "queue_max": 0, "p50_ms": None, "p95_ms": None,
+        "queue_depth": depth, "queue_max": latency.load_queue_max(core),
+        "p50_ms": None, "p95_ms": None,
         "shed_total": core.shed_total, "in_flight": core.in_flight,
     }  # fmt: skip
 
@@ -28,7 +30,18 @@ def capabilities(core: Core) -> Reply:
     body: dict[str, object] = {
         "contract": "v0.3"
         if "bad_contract_version" in d
-        else (cfg.contract or ("0.5" if cfg.evidence_budget else "0.4" if cfg.v04 else "0.3")),
+        else (
+            cfg.contract
+            or (
+                "0.6"
+                if cfg.contract_v06
+                else "0.5"
+                if cfg.evidence_budget
+                else "0.4"
+                if cfg.v04
+                else "0.3"
+            )
+        ),
         "provider": {"name": cfg.name, "version": cfg.provider_version},
         "provenance": "quotable",
         "labels": list(cfg.ingest_labels or ("public", "verified")),
@@ -56,6 +69,8 @@ def capabilities(core: Core) -> Reply:
         supports["evidence_budget"] = True
         if "v5_no_chars_per_token" not in d:
             limits["evidence_chars_per_token"] = CHARS_PER_TOKEN
+    if cfg.contract_v06:
+        latency.extend(core, body)
     if "no_index_version" in d:
         del body["index_version"]
     return Reply(200, body)

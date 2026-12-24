@@ -29,6 +29,7 @@ class Req:
     read: Callable[[int], bytes]
     length: int | None  # None: the Content-Length header is not a number
     unread: int = 0
+    gone: Callable[[], bool] = lambda: False  # the client has hung up
 
     def __post_init__(self) -> None:
         self.unread = self.length or 0

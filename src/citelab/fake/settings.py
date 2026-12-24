@@ -63,6 +63,8 @@ class Settings:
     supersedes_mode: str = "retain"  # "tombstone" is a v0.4 provider without keep_superseded
     score_gated: bool = False  # v0.4 S12: found replies carry a boolean low_confidence
     evidence_budget: bool = False  # contract 0.5: max_evidence_chars and max_evidence_tokens
+    contract_v06: bool = False  # contract 0.6: model slots, queue_max, timings, cache, latency
+    queue_max: int = 0  # callers that may wait for a slot (0: a full house is 429 busy)
     canned: Mapping[str, str] = field(default_factory=dict, repr=False)  # exact query -> evidence
     canned_labels: Mapping[str, tuple[str, ...]] = field(default_factory=dict, repr=False)
 
@@ -79,7 +81,7 @@ class Settings:
             raise ValueError("ingest needs at least one ingest SAN")
         ints = [self.max_document_bytes, self.max_documents, self.max_concurrency]
         ints += [self.max_deadline_ms, self.max_items, self.max_query_chars]
-        if min(ints) < 1 or self.service_delay_s < 0:
+        if min(ints) < 1 or self.service_delay_s < 0 or self.queue_max < 0:
             raise ValueError("limits must be positive")
         if self.supersedes_mode not in ("retain", "tombstone"):
             raise ValueError("supersedes_mode must be retain or tombstone")

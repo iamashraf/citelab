@@ -88,6 +88,7 @@ class Ctx:
         *,
         client: RawClient | None = None,
         trace: str | None = None,
+        timeout: float | None = None,
         **extra: Any,
     ) -> Reply:
         body = {"query": query, "labels": labels, "deadline_ms": deadline_ms, **extra}
@@ -96,7 +97,7 @@ class Ctx:
             "/v1/ground",
             json.dumps(body).encode(),
             headers={"traceparent": trace or new_traceparent()},
-            timeout=min(deadline_ms / 1000 + 2, MAX_REQUEST_S),
+            timeout=timeout or min(deadline_ms / 1000 + 2, MAX_REQUEST_S),
         )
 
     def capabilities(self, client: RawClient | None = None) -> Reply:
