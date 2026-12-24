@@ -61,6 +61,12 @@ def _contract_minor(contract: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def _meets(contract: str, required: str) -> bool:
+    """Major 0 and a minor at least the required one: 0.5 meets 0.4, 0.3 does not."""
+    have, need = _contract_minor(contract), _contract_minor(required)
+    return have is not None and need is not None and have >= need
+
+
 def _prepare_scratch(
     target: Target, clients: Clients, caps: dict[str, Any], run_id: str, run_dir: Path,
     cases: list[Case],
@@ -108,7 +114,7 @@ def _skip_reason(
     case: Case, ctx: Ctx, target: Target, seed_code: str | None, minor: int | None,
     required: str | None = None,
 ):  # fmt: skip
-    if required is not None and ctx.caps.get("contract") != required:
+    if required is not None and not _meets(str(ctx.caps.get("contract")), required):
         return f"provider not v{required}"
     if minor is None and case.rule != "B5":  # fail closed: only the version check still runs
         return "n/a: contract major differs"
@@ -172,7 +178,9 @@ def _run_suite(
     writer = RunWriter(options.out_dir, run_id, target.name, options.suite)
     ingest_on = section(caps, "supports").get("ingest") is True
     required = REQUIRES.get(options.suite)
-    wrong = required is not None and caps["contract"] != required  # no write to the wrong contract
+    wrong = required is not None and not _meets(
+        caps["contract"], required
+    )  # no write to the wrong contract
     writes = minor is not None and clients.has("ingest") and ingest_on and not wrong
     writes = writes and options.suite not in READ_ONLY
     scratch: Scratch | None = None

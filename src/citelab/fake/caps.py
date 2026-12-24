@@ -25,7 +25,9 @@ def capabilities(core: Core) -> Reply:
     }
     supports: dict[str, bool] = cfg.supports_flags()
     body: dict[str, object] = {
-        "contract": "v0.3" if "bad_contract_version" in d else ("0.4" if cfg.v04 else "0.3"),
+        "contract": "v0.3"
+        if "bad_contract_version" in d
+        else (cfg.contract or ("0.4" if cfg.v04 else "0.3")),
         "provider": {"name": cfg.name, "version": cfg.provider_version},
         "provenance": "quotable",
         "labels": list(cfg.ingest_labels or ("public", "verified")),

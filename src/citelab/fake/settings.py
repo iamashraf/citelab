@@ -59,6 +59,7 @@ class Settings:
     reserved_ids: tuple[str, ...] = ("admin", "index")
     token_first: bool = False  # a wrong token is 401 before a wrong identity is 403 (both valid)
     v04: bool = False  # contract 0.4: retained editions, as_of, load, S11 and S12
+    contract: str = ""  # reported capabilities.contract instead of 0.3 or 0.4, for a later minor
     supersedes_mode: str = "retain"  # "tombstone" is a v0.4 provider without keep_superseded
     score_gated: bool = False  # v0.4 S12: found replies carry a boolean low_confidence
     canned: Mapping[str, str] = field(default_factory=dict, repr=False)  # exact query -> evidence

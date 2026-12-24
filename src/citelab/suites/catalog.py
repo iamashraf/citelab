@@ -24,7 +24,9 @@ SUITES: dict[str, tuple[str, ...]] = {
         "citelab.suites.v04_misc",
     ),
 }
-REQUIRES = {"contract-v0.4": "0.4"}  # a suite that runs only on this capabilities.contract
+REQUIRES = {
+    "contract-v0.4": "0.4"
+}  # a suite that runs from this minor on (a later minor adds, never removes)
 READ_ONLY = frozenset({"quality", "live-regressions"})  # never writes, even with an ingest identity
 _RULE_ORDER = {"B": 0, "S": 1, "I": 2, "E": 3, "Q": 4, "R": 5, "L": 6}
 

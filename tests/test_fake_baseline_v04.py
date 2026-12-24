@@ -30,6 +30,17 @@ def test_the_good_v04_fake_passes_exactly_the_baselined_cases(tmp_path, pki, ids
     assert [d for d in fake.documents.values() if d.state != "withdrawn"] == []
 
 
+def test_a_later_minor_runs_the_v04_suite_like_0_4(tmp_path, pki, ids):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    base, _ = run(tmp_path / "a", pki, ids, v04=True)
+    record, fake = run(tmp_path / "b", pki, ids, v04=True, contract="0.5")
+    assert record.contract_version == "0.5"
+    outcomes = {c.id: c.outcome for c in record.cases}
+    assert outcomes == {c.id: c.outcome for c in base.cases}
+    assert record.summary["fail"] == 0 and record.scratch["leftovers"] == []
+
+
 def test_a_v03_provider_skips_every_case_and_is_not_written_to(tmp_path, pki, ids):
     record, fake = run(tmp_path, pki, ids)
     assert {c.outcome for c in record.cases} == {"skip"}
