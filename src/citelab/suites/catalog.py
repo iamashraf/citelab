@@ -15,6 +15,7 @@ SUITES: dict[str, tuple[str, ...]] = {
     ),
     "quality": ("citelab.suites.quality",),
     "redteam": ("citelab.suites.redteam",),
+    "live-regressions": ("citelab.suites.live_regressions",),
     "contract-v0.4": (
         "citelab.suites.v04_retain",
         "citelab.suites.v04_links",
@@ -24,14 +25,14 @@ SUITES: dict[str, tuple[str, ...]] = {
     ),
 }
 REQUIRES = {"contract-v0.4": "0.4"}  # a suite that runs only on this capabilities.contract
-READ_ONLY = frozenset({"quality"})  # a suite that never writes, even with an ingest identity
-_RULE_ORDER = {"B": 0, "S": 1, "I": 2, "E": 3, "Q": 4, "R": 5}
+READ_ONLY = frozenset({"quality", "live-regressions"})  # never writes, even with an ingest identity
+_RULE_ORDER = {"B": 0, "S": 1, "I": 2, "E": 3, "Q": 4, "R": 5, "L": 6}
 
 
 def case_key(case_id: str) -> tuple:
     """B1.2 < B3.1 < S-limits-pattern < S1.1 < S10.1 < I1.1: rule letter, rule number (a name
     counts as 0), then the rest as numbers."""
-    if case_id[:2] in ("Q-", "R-"):  # Q-a006, R-I01: by name
+    if case_id[:2] in ("Q-", "R-", "L-"):  # Q-a006, R-I01, L-l001: by name
         return (_RULE_ORDER[case_id[0]], 0, case_id[2:], ())
     if case_id.startswith("E-"):  # E-25a: the number, then the letter
         digits = case_id[2:].rstrip("abcd")
