@@ -8,6 +8,7 @@ from citelab.suites.writes import (
     note,
     put_withdrawn,
     refused,
+    rule_question,
     store,
     version,
     words,
@@ -99,10 +100,11 @@ def withdrawn_is_not_cited(ctx: Ctx) -> None:
     terms = words(ctx, "a")
     spec = note(ctx, "I3.3", terms)
     store(ctx, spec)
-    if spec.id not in [e.get("document_id") for e in evidence(ctx.ground(terms, [SEED_LABEL]))]:
+    ask = rule_question(terms)
+    if spec.id not in [e.get("document_id") for e in evidence(ctx.ground(ask, [SEED_LABEL]))]:
         skip("n/a: the provider did not find the document by its own words")
     expect_status(ctx.delete(spec.id, "withdrawn"), 200, "delete")
-    cited = [e.get("document_id") for e in evidence(ctx.ground(terms, [SEED_LABEL]))]
+    cited = [e.get("document_id") for e in evidence(ctx.ground(ask, [SEED_LABEL]))]
     expect(spec.id not in cited, "withdrawn_cited")
 
 
@@ -188,12 +190,13 @@ def one_revision_visible(ctx: Ctx) -> None:
     first = note(ctx, "I7.2", old_terms, revision=1)
     store(ctx, first)
     store(ctx, note(ctx, "I7.2", new_terms, revision=2))
+    new_ask = rule_question(new_terms)
     fresh = [
-        e for e in evidence(ctx.ground(new_terms, [SEED_LABEL])) if e.get("document_id") == first.id
+        e for e in evidence(ctx.ground(new_ask, [SEED_LABEL])) if e.get("document_id") == first.id
     ]
     if not fresh:
         skip("n/a: the provider did not find the document by its own words")
-    cited = evidence(ctx.ground(old_terms, [SEED_LABEL]))
+    cited = evidence(ctx.ground(rule_question(old_terms), [SEED_LABEL]))
     mine = [e for e in cited if e.get("document_id") == first.id]
     old_word = old_terms.split()[0]
     expect(all(old_word not in str(e.get("text")).lower() for e in mine), "old_revision_visible")

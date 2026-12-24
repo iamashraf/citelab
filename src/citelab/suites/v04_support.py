@@ -14,7 +14,7 @@ from citelab.documents import DocSpec, body_text
 from citelab.scratch import list_documents
 from citelab.suites.base import expect, fail, skip
 from citelab.suites.context import SEED_LABEL, Ctx
-from citelab.suites.writes import evidence, note, store, words, written
+from citelab.suites.writes import evidence, note, rule_question, store, words, written
 
 A_DATE, B_DATE, C_DATE = "2025-01-01", "2026-01-01", "2026-12-01"
 FOUND_BY_WORDS = "n/a: the provider did not find the document by its own words"
@@ -48,7 +48,7 @@ def rev2(spec: DocSpec, **changes: Any) -> DocSpec:
 
 def seen(ctx: Ctx, spec: DocSpec, labels: list[str] | None = None, **extra: Any) -> dict[str, Any]:
     """document_id to evidence for a query made of the document's own words."""
-    reply = ctx.ground(terms_of(spec), labels or [SEED_LABEL], **extra)
+    reply = ctx.ground(rule_question(terms_of(spec)), labels or [SEED_LABEL], **extra)
     return {str(e.get("document_id")): e for e in evidence(reply)}
 
 

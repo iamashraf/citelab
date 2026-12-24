@@ -73,10 +73,11 @@ def evidence_ids_stable(ctx: Ctx) -> None:
 @case("B4.3", "two documents with one date still get two evidence ids", needs=(Need.INGEST,))
 def same_date_two_ids(ctx: Ctx) -> None:
     ctx.require_ingest()
-    paragraph = f"Quasar {secrets.token_hex(4)} ledger entry applies to every account."
+    token = secrets.token_hex(4)
+    paragraph = f"Quasar {token} ledger entry applies to every account."
     specs = [ctx.doc("B4.3", s, text=body_text("Entry", paragraph)) for s in ("a", "b")]
     with indexed(ctx, specs):
-        evidence = ask(ctx, paragraph).evidence
+        evidence = ask(ctx, f"What does the Quasar {token} ledger entry say?").evidence
     ours = [e["id"] for e in evidence if e["document_id"] in {s.id for s in specs}]
     expect(len(ours) == 2, "document_missing")
     expect(len(set(ours)) == 2, "same_evidence_id")

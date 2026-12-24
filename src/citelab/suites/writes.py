@@ -107,6 +107,11 @@ def words(ctx: Ctx, tag: str) -> str:
     return f"quasar{tag}{ctx.run_id} zephyr{tag}{ctx.run_id}"
 
 
+def rule_question(terms: str) -> str:
+    """A grounded provider declines a bare keyword string, so a probe asks about the rule."""
+    return f"What does the {terms} rule say?"
+
+
 def note(ctx: Ctx, case_id: str, terms: str, suffix: str = "", **changes: Any) -> DocSpec:
     """A valid document whose paragraph holds the terms."""
     text = body_text("Probe note", f"The {terms} rule applies.")
