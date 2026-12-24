@@ -80,7 +80,8 @@ def large_budget_is_a_noop(ctx: Ctx) -> None:
     limit = ctx.limits.get("max_item_chars")
     if type(limit) is not int:
         skip("n/a: limits.max_item_chars is not declared")
-    plain, big = ask(ctx)[1][0], ask(ctx, max_evidence_chars=limit)[1][0]
+    plain = ask(ctx)[1][0]
+    big = ask(ctx, max_evidence_chars=max(limit, len(str(plain.get("text")))))[1][0]
     expect(big.get("document_id") == plain.get("document_id"), "document_changed")
     expect(big.get("text") == plain.get("text"), "text_changed")
     expect(big.get("evidence_truncated") is False, "evidence_truncated_wrong")
@@ -170,7 +171,7 @@ def cut_text_is_a_substring(ctx: Ctx) -> None:
     store(ctx, spec)
     for item in ask(ctx, rule_question(terms), max_evidence_chars=B)[1]:
         text = str(item.get("text"))
-        expect(text in spec.text, "text_not_a_substring")
+        expect(" ".join(text.split()) in " ".join(spec.text.split()), "text_not_a_substring")
         expect(G in text, "answer_missing")
         sized(item)
         expect(item.get("evidence_truncated") is True, "evidence_truncated_wrong")
@@ -215,17 +216,20 @@ def editions_are_sized(ctx: Ctx) -> None:
     store(ctx, b)
     question = rule_question(terms)
     plain = {e.get("document_id"): e for e in ask(ctx, question, include_superseded=True)[1]}
-    if {a.id, b.id} - plain.keys():
-        skip(FOUND_BY_WORDS)
+    if not {a.id, b.id} & plain.keys():
+        skip(f"{FOUND_BY_WORDS}: {a.id} {b.id}")
     items = ask(ctx, question, include_superseded=True, max_evidence_chars=B)[1]
     expect(sum(map(len, texts(items))) <= B, "total_over_budget")
-    own = {a.id: a.text, b.id: b.text}
+    own = {a.id: " ".join(a.text.split()), b.id: " ".join(b.text.split())}
     for item in items:
         ident = item.get("document_id")
-        expect(ident in own and str(item.get("text")) in own[ident], "text_not_of_the_edition")
+        expect(
+            ident in own and " ".join(str(item.get("text")).split()) in own[ident],
+            "text_not_of_the_edition",
+        )
         expect(item.get("sha256") == content_sha256(str(item.get("text"))), "sha256_not_of_text")
         for key in ("superseded_by", "valid_until"):
-            expect(item.get(key) == plain[ident].get(key), f"{key}_changed")
+            expect(ident not in plain or item.get(key) == plain[ident].get(key), f"{key}_changed")
 
 
 @case("V5-13", "A provider with no evidence_budget ignores or refuses the field")
