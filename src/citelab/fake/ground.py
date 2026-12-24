@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
 
+from citelab.fake import latency
 from citelab.fake.budget import CHARS_PER_TOKEN, fit
 from citelab.fake.core import Core
 from citelab.fake.errors import ApiError
@@ -37,6 +38,8 @@ class Ask:
     as_of: str | None = None
     include: bool = False
     budget: int | None = None
+    timings: bool = False
+    bypass: bool = False
 
 
 def _positive(body: dict[str, Any], key: str) -> int:
@@ -69,7 +72,15 @@ def parse(body: Any, core: Core) -> Ask:
     for key in NARROWING:
         if key in body and not flags[key] and not (key == "as_of" and "narrowing_ignored" in d):
             raise ApiError(422, "unsupported_field", key)
-    return Ask(query, labels, deadline, max_items, *_editions(body, core), _budget(body, core))
+    return Ask(
+        query,
+        labels,
+        deadline,
+        max_items,
+        *_editions(body, core),
+        _budget(body, core),
+        *latency.options(body, core),
+    )
 
 
 def _budget(body: dict[str, Any], core: Core) -> int | None:
@@ -119,20 +130,6 @@ def _confidence(core: Core, body: dict[str, Any], hits: list[Hit]) -> None:
         body["low_confidence"] = max(h.score for h in hits) < LOW_CONFIDENCE_BELOW
     elif not core.cfg.score_gated and "v4_ungated_low_confidence_string" in d:
         body["low_confidence"] = "false"
-
-
-def _shed(core: Core) -> ApiError:
-    """S2 (v0.3: 429) or S11 (v0.4: 503 overloaded with Retry-After in whole seconds)."""
-    d = core.defects
-    retry = {} if "shed_without_retry_after" in d else {"Retry-After": "1"}
-    if core.cfg.v04:
-        core.shed()
-        if "v4_shed_retry_date" in d:
-            retry = {"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}
-        return ApiError(
-            503, "unavailable" if "v4_shed_plain_503" in d else "overloaded", headers=retry
-        )
-    return ApiError(500 if "shed_as_500" in d else 429, "overloaded", headers=retry)
 
 
 def _title(text: str) -> str:
@@ -237,13 +234,17 @@ def _answer(
     return Reply(200, body)
 
 
-def _serve(core: Core, req: Req, rid: str, started: float) -> Reply:
+def _serve(core: Core, req: Req, rid: str, started: float, flight: latency.Flight) -> Reply:
     cfg, d = core.cfg, core.defects
     ask = parse(req.read_json(BODY_LIMIT), core)
     if len(ask.query) > cfg.max_query_chars and "long_query_found" not in d:
         return _answer(core, rid, None, "input_too_long")
+    flight.ask = ask
     budget_ms = min(ask.deadline_ms, cfg.max_deadline_ms)
-    if "late_reply" in d and budget_ms <= LATE_MAX_DEADLINE_MS:
+    if cfg.contract_v06:
+        if stop := latency.delay(core, req, flight, budget_ms):
+            return _answer(core, rid, None, stop)
+    elif "late_reply" in d and budget_ms <= LATE_MAX_DEADLINE_MS:
         core.stopping.wait(budget_ms / 1000 + LATE_BY_S)
     elif cfg.service_delay_s > 0:
         remaining = started + budget_ms / 1000 - time.monotonic()
@@ -270,16 +271,20 @@ def _serve(core: Core, req: Req, rid: str, started: float) -> Reply:
 
 def handle(core: Core, req: Req) -> Reply:
     started = time.monotonic()
+    flight = latency.Flight(started)
     rid = secrets.token_hex(8)
     trace = trace_id(req.headers.get("traceparent")) or "-"
     status = 500
     try:
-        if not core.enter():
-            raise _shed(core)
+        if not core.enter(core.cfg.queue_max > 0 and "v6_429_with_queue" not in core.defects):
+            raise latency.shed(core)
+        flight.entered = time.monotonic()
         try:
-            reply = _serve(core, req, rid, started)
+            reply = _serve(core, req, rid, started, flight)
         finally:
             core.leave()
+        if core.cfg.contract_v06:
+            reply = latency.finish(core, reply, flight)
         status = reply.status
         return reply
     except ApiError as err:

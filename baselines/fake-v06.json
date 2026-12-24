@@ -1,0 +1,14 @@
+{
+  "contract_version": "0.6",
+  "passing": [
+    "V6-1",
+    "V6-3",
+    "V6-4",
+    "V6-6",
+    "V6-7"
+  ],
+  "provider": "fake",
+  "run_id": "d7a77a",
+  "schema": 1,
+  "suite": "contract-v0.6"
+}

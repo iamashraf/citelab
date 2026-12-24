@@ -61,6 +61,8 @@ class FakeProvider:
         supersedes_mode: str = "retain",
         score_gated: bool = False,
         evidence_budget: bool = False,
+        contract_v06: bool = False,
+        queue_max: int = 0,
         canned: Mapping[str, str] | None = None,
         canned_labels: Mapping[str, tuple[str, ...]] | None = None,
     ):
@@ -89,11 +91,13 @@ class FakeProvider:
             supports_overrides=dict(supports_overrides or {}),
             reserved_ids=reserved_ids,
             token_first=token_first,
-            v04=v04 or evidence_budget,  # 0.5 adds to 0.4
+            v04=v04 or evidence_budget or contract_v06,  # 0.5 adds to 0.4, 0.6 to 0.5
             contract=contract,
             supersedes_mode=supersedes_mode,
             score_gated=score_gated,
-            evidence_budget=evidence_budget,
+            evidence_budget=evidence_budget or contract_v06,
+            contract_v06=contract_v06,
+            queue_max=queue_max,
             canned=dict(canned or {}),
             canned_labels=dict(canned_labels or {}),
         )

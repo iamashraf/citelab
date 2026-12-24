@@ -1,6 +1,7 @@
 """The mutual-TLS HTTP server: sockets, handshake, and turning a Reply into bytes."""
 
 import json
+import select
 import ssl
 import sys
 import traceback
@@ -78,6 +79,7 @@ class Handler(BaseHTTPRequestHandler):
             has_cert=bool(cert),
             read=self.rfile.read,
             length=length,
+            gone=self._gone,
         )
         try:
             reply = route(core, req)
@@ -89,6 +91,17 @@ class Handler(BaseHTTPRequestHandler):
             reply = Reply(500, {"error": "internal"})
         self._send(reply)
         req.drain()
+
+    def _gone(self) -> bool:
+        """True once the client has closed: the socket is readable and reads end of stream."""
+        if not select.select([self.request], [], [], 0)[0]:
+            return False
+        try:
+            return self.request.recv(1) == b""
+        except ssl.SSLWantReadError:
+            return False
+        except OSError:
+            return True
 
     def _send(self, reply: Reply) -> None:
         if isinstance(reply.body, str):
