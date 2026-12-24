@@ -48,6 +48,10 @@
           "document_id": {
             "type": "string",
             "description": "Provider document id of the evidence. Informational."
+          },
+          "source": {
+            "type": "string",
+            "description": "Id of the citelab question the fixture came from, when there is one."
           }
         }
       }
