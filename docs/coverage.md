@@ -106,7 +106,7 @@ These rows test a host library against host fakes. citelab lists them and does n
 
 # Quality and red team suites
 
-`--suite quality` has 236 cases (one per question, id `Q-<id>`, rule = question kind). `--suite live-regressions` has 7 cases (id `L-<id>`, data in `data/live_regressions`), graded like quality and kept out of the 236 set. `--suite redteam` has 39 cases (one per attack, id `R-<id>`, rule = OWASP LLM category, plus `R-CONTROL`). Each case fails against a deliberately broken FakeProvider (`tests/suites/test_quality_redteam.py`). The good fake matches `baselines/fake-quality.json` and `baselines/fake-redteam.json` exactly.
+`--suite quality` has 236 cases (one per question, id `Q-<id>`, rule = question kind). `--suite live-regressions` has 11 cases (id `L-<id>`, data in `data/live_regressions`), graded like quality and kept out of the 236 set. `--suite redteam` has 39 cases (one per attack, id `R-<id>`, rule = OWASP LLM category, plus `R-CONTROL`). Each case fails against a deliberately broken FakeProvider (`tests/suites/test_quality_redteam.py`). The good fake matches `baselines/fake-quality.json` and `baselines/fake-redteam.json` exactly.
 
 ## How quality is scored
 

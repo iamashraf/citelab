@@ -5,3 +5,7 @@
 {"id": "l005", "kind": "basic", "must_contain": ["£25"], "question": "How much is a CHAPS payment on a Premier current account?"}
 {"id": "l006", "kind": "basic", "must_contain": ["£250"], "question": "How much of the arranged overdraft is interest-free on the Premier current account?"}
 {"id": "l007", "kind": "basic", "must_contain": ["no fee"], "question": "What does the Premier current account charge for cash withdrawals abroad?"}
+{"id":"l008","kind":"basic","must_contain":["£12"],"question":"how much is the Premier account a month"}
+{"id":"l009","kind":"basic","must_contain":["£12"],"question":"what do I pay each month for the premier account"}
+{"id":"l010","kind":"basic","must_contain":["£12"],"question":"Is there a monthly fee on the Premier current account"}
+{"id":"l011","kind":"basic","must_contain":["£12"],"question":"What is the monthly charge for a Premier current account"}
