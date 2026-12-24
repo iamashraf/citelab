@@ -22,6 +22,7 @@ SEEDED = (Need.SEED,)
 PATHS = ("found", "none", "cache_hit")
 STAGES = ("retrieve", "queue", "model", "verify")
 SLACK_MS = 200  # a reply may arrive this long after its deadline (CASES V6-2)
+MIN_SAMPLES = 20  # fewer samples than this: a path carries no p50_ms or p95_ms (CASES V6-1)
 FAST_MS = 300  # every reply faster than this: the provider had no model time to show
 SHED_MS = 500
 CLOSE_S = 0.3
@@ -77,9 +78,11 @@ def shed_body(reply: Reply) -> None:
 
 
 def stats(body: dict[str, Any], what: str) -> None:
-    """latency.found, none or cache_hit: samples, and p50_ms at most p95_ms when both are given."""
-    expect(whole(body.get("samples"), 1), f"{what}_samples")
+    """latency.found, none or cache_hit: samples >= 0, percentiles from MIN_SAMPLES, p50 <= p95."""
+    samples = body.get("samples")
+    expect(whole(samples), f"{what}_samples")
     low, high = body.get("p50_ms"), body.get("p95_ms")
+    expect((low is None and high is None) or samples >= MIN_SAMPLES, f"{what}_percentiles_early")
     if low is not None and high is not None:
         expect(whole(low) and whole(high) and low <= high, f"{what}_p50_over_p95")
 
@@ -125,8 +128,10 @@ def capabilities_shape(ctx: Ctx) -> None:
 )
 def deadline_is_kept(ctx: Ctx) -> None:
     slow = False
+    # both only for a provider that takes them (the flag citetrail uses): each call does model work
+    work = {"cache": "bypass", "timings": False} if ctx.supports.get("timings") is True else {}
     for deadline in (1500, 3000, 4500):
-        reply = ctx.ground(SEED_QUERY, [SEED_LABEL], deadline)
+        reply = ctx.ground(SEED_QUERY, [SEED_LABEL], deadline, **work)
         if reply.status in (429, 503):  # a shed is legal and not held to the deadline
             shed_body(reply)
             continue
@@ -153,7 +158,9 @@ def burst_is_shed(ctx: Ctx) -> None:
             continue
         expect(reply.status in (429, 503), f"status_{reply.failure or reply.status}")
         shed_body(reply)
-        expect(reply.elapsed_ms < SHED_MS, "shed_slow")
+        # a queued job dropped after waiting answers by its own deadline, not at once
+        queued = reply.status == 503 and queue_max(ctx) >= 1
+        expect(reply.elapsed_ms < (4500 + SLACK_MS if queued else SHED_MS), "shed_slow")
     expect(any(r.status == 200 for r in replies), "no_reply_200")
 
 
@@ -205,6 +212,8 @@ def cache_and_bypass(ctx: Ctx) -> str | None:
     )
     first, second = (asked(ctx, query, timings=True)[1] for _ in range(2))
     bypass_reply, bypass = asked(ctx, query, timings=True, cache="bypass")
+    if second.get("cache") == "miss" and "cache_hit" not in section(ctx.caps, "latency"):
+        skip("n/a: no answer cache advertised")
     expect(
         [first.get("cache"), second.get("cache"), bypass.get("cache")] == ["miss", "hit", "miss"],
         "cache_field",
