@@ -36,7 +36,7 @@ def old_edition_keeps_labels(ctx: Ctx) -> None:
     b = ed(ctx, "E-24a", "b", B_DATE, supersedes=(a.id,), keep_superseded=True)
     store(ctx, b)
     if a.id not in seen(ctx, a, labels=list(wide), include_superseded=True):
-        skip(FOUND_BY_WORDS)
+        skip(f"{FOUND_BY_WORDS}: {a.id}")
     view(ctx, {a: False, b: True}, labels=[SEED_LABEL], include_superseded=True)
     view(ctx, {a: True, b: True}, labels=list(wide), include_superseded=True)
 

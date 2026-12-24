@@ -56,7 +56,7 @@ def control(ctx: Ctx, *specs: DocSpec) -> None:
     """A document that cannot be found at all says nothing about a view that hides it."""
     for spec in specs:
         if spec.id not in seen(ctx, spec, include_superseded=True):
-            skip(FOUND_BY_WORDS)
+            skip(f"{FOUND_BY_WORDS}: {spec.id}")
 
 
 def view(ctx: Ctx, want: dict[DocSpec, bool], **extra: Any) -> None:
