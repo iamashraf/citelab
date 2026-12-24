@@ -14,7 +14,7 @@ Additive on v0.4. A request without a budget gets the v0.4 reply, byte for byte.
       + evidence_chars_per_token: {type: integer, minimum: 1, description: "chars = tokens times this value. Present when supports.evidence_budget is true."}
     components.schemas.GroundRequest.properties:
       + max_evidence_chars: {type: integer, minimum: 1, description: "Total characters of evidence text across all items, after whitespace normalisation, in Unicode code points. Send only if supports.evidence_budget. Authoritative."}
-      + max_evidence_tokens: {type: integer, minimum: 1, description: "A convenience: max_evidence_chars of tokens times limits.evidence_chars_per_token. If both are sent, the smaller budget applies."}
+      + max_evidence_tokens: {type: integer, minimum: 1, description: "Convenience: equals max_evidence_chars = max_evidence_tokens x limits.evidence_chars_per_token. If both are sent, the smaller budget applies."}
     components.schemas.Evidence.properties:
       + evidence_truncated: {type: boolean, description: "Present only when a budget was sent. true: the text is shorter than the section that holds the verified quote."}
       + exceeds_budget: {type: boolean, description: "Present only when a budget was sent. true: the span that holds the verified quote is larger than the budget. The text is never empty."}

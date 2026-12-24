@@ -10,7 +10,7 @@ Fixtures: Q is a question the provider answers from one document D (a seeded doc
 |---|---|---|---|
 | V5-1 | none | GET /v1/capabilities | `supports.evidence_budget` is a boolean. When true, `limits.evidence_chars_per_token` is an integer of at least 1. `contract` is "0.5" or later, major 0 |
 | V5-2 | Q | ground Q, no budget | A found reply has no `evidence_truncated` and no `exceeds_budget` on any item |
-| V5-3 | Q | ground Q with `max_evidence_chars` of `limits.max_item_chars` | Same document ids as without a budget. Each item text equals the no budget text. `evidence_truncated` false, `exceeds_budget` false |
+| V5-3 | Q cites one document | ground Q with `max_evidence_chars` of `limits.max_item_chars` | Same document id as without a budget. The item text equals the no budget text. `evidence_truncated` false, `exceeds_budget` false |
 | V5-4 | Q | ground Q with `max_evidence_chars` B | Every item text has at most B characters unless its `exceeds_budget` is true. `evidence_truncated` and `exceeds_budget` are booleans. G is in the text of the first item |
 | V5-5 | Q | ground Q with `max_evidence_chars` 1 | The reply is found. The first item text is not empty, `exceeds_budget` and `evidence_truncated` are true, and G is in the text. Later items are left out |
 | V5-6 | Q | ground Q with `max_evidence_tokens` t; then `max_evidence_chars` of t times `limits.evidence_chars_per_token`; then both fields with a larger chars value | The first two replies carry the same text. In the third, the smaller budget applies |
