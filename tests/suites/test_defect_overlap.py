@@ -1,7 +1,7 @@
 """Which cases each listing defect fails across the whole suites, and no others.
 
 A defect may break more than the case that is meant to catch it, when one fault breaks the same
-rule twice. EXPECTED is that set, per defect, and docs/coverage.md explains each extra case.
+rule twice. EXPECTED is that set, per defect, and docs/coverage-v0.3.md explains each extra case.
 """
 
 import pytest

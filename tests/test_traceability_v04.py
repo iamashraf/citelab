@@ -48,6 +48,6 @@ def test_every_v04_defect_is_used_by_a_case():
 
 
 def test_the_host_cases_are_listed_in_the_coverage_doc():
-    text = (ROOT / "docs/coverage.md").read_text()
+    text = (ROOT / "docs/coverage-v0.4.md").read_text()
     assert all(case_id in text for case_id in HOST)
     assert "host case, not run" in text

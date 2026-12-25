@@ -2,6 +2,8 @@
 
 Run the same two suites against citetrail, citesearch and citemind through `POST /v1/ground` only. Each run needs a target TOML (paths only, see `docs/target.example.toml`). Nothing here has been run against a real provider yet.
 
+For a paired comparison of two providers or builds, see `docs/ab-runs.md`.
+
 ## Before you start
 
 - **Ports.** Take the URL from the provider's own config. Do not point a target at a port you do not own.

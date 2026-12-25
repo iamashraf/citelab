@@ -13,14 +13,15 @@ flowchart LR
   R -->|"ingest identity, mTLS"| P
   R --> S["scratch manager: journal, sweep, per-run lock"]
   S -->|"PUT and DELETE of citelab-* ids"| P
-  R --> U["suites: contract v0.3, contract v0.4, quality, red team, later load, resilience"]
+  R --> U["suites: contract v0.3 to v0.6, quality, red team, later load, resilience"]
   U --> REC["run record: JSON"]
   REC --> G["baseline gate"]
   REC --> H["HTML scorecard"]
   F["FakeProvider: citelab self-tests"] -.->|"stands in for a provider"| P
+  K["host kit: client and router, tested in tests/hostkit"] -.->|"host side of the contract"| F
 ```
 
-The FakeProvider is a conformant server with switchable defects. Each case must fail against a fake that has the matching defect.
+The FakeProvider is a conformant server with switchable defects. Each case must fail against a fake that has the matching defect. The host kit is the host-side client and router: `docs/host-kit.md`.
 
 ## Quick start
 
@@ -41,21 +42,19 @@ Flags: `--only CASE...` runs chosen cases. `--baseline FILE` turns on the regres
 
 ## Suites
 
-| Suite | `--suite` | Status |
-|---|---|---|
-| Contract v0.3 | `contract` | Done, 75 cases (`docs/coverage.md` lists what is not tested) |
-| Contract v0.4 | `contract-v0.4` | Done, 66 cases, skips every case unless the provider reports contract 0.4 (`docs/coverage.md`) |
-| Contract v0.5 | `contract-v0.5` | Done, 13 cases (evidence budget), skips every case unless the provider reports contract 0.5 or later (`docs/coverage.md`) |
-| Contract v0.6 | `contract-v0.6` | Done, 10 cases (latency, shed, timings), skips every case unless the provider reports contract 0.6 or later, V6-9 always skips (no purge identity) and V6-10 is a host case (`docs/coverage.md`) |
-| Quality | `quality` | Done, 236 questions, read only, scored by gold strings (`docs/coverage.md`) |
-| Live regressions | `live-regressions` | 11 questions a real caller or a fix must keep right, read only, same scoring, kept apart so quality baselines stay comparable |
-| Red team | `redteam` | Done, 38 attacks and a control, counted per OWASP LLM category |
-| Load | none yet | Planned |
-| Resilience | none yet | Planned |
+| `--suite` | Cases | Skips below | Notes |
+|---|---|---|---|
+| `contract` | 75 | none | Contract v0.3. [Coverage](docs/coverage-v0.3.md) |
+| `contract-v0.4` | 66 | contract 0.4 | [Coverage](docs/coverage-v0.4.md) |
+| `contract-v0.5` | 13 | contract 0.5 | Evidence budget. [Coverage](docs/coverage-v0.5.md) |
+| `contract-v0.6` | 10 | contract 0.6 | Latency, shed, timings. V6-9 always skips, V6-10 is a host case. [Coverage](docs/coverage-v0.6.md) |
+| `quality` | 236 | none | Read only, scored by gold strings. [Coverage](docs/coverage-quality-redteam.md) |
+| `live-regressions` | 11 | none | Questions a real caller or a fix must keep right. Same scoring, kept apart so quality baselines stay comparable |
+| `redteam` | 39 | none | 38 attacks and a control, counted per OWASP LLM category |
 
-Rules live in `contract/v0.3/CASES.md`, `contract/v0.4/CASES.md`, `contract/v0.5/CASES.md` and `contract/v0.6/CASES.md`.
+Load and resilience suites are planned. Case rules: `contract/v*/CASES.md`. Coverage index: `docs/coverage.md`.
 
-## Reading the comparison
+## Comparing providers
 
 ```sh
 uv run citelab compare runs/*/run.json --out comparison.html   # add --misses for the ids
@@ -72,21 +71,26 @@ uv run citelab compare runs/*/run.json --out comparison.html   # add --misses fo
 | Errors | 0, 0.0% | 0.0-1.6 | 236 |
 | p95 ms | 25 | | |
 
-Rules that change how to read it:
+Reading rules:
 
 - Each provider answers from its own corpus, so a gap can come from a corpus.
 - Errors and deadlines are left out of n. `Correct (of all asked)` puts them back.
 - INVALID RUN means over 20% of the cases ended in error.
-- A reply is `confident` only when `low_confidence` is false and the reply is not degraded. Nothing sent, a non-boolean or a degraded reply is `unconfirmed`, never confident.
-- A provider that is not `score_gated` may still send the flag. Its confidence table shows the words it sent.
+- A reply is `confident` only when `low_confidence` is false and the reply is not degraded. Anything else is `unconfirmed`.
 - A read-only subset run or a missing control gets a warning: refusing everything looks clean.
 
-More:
+Also: `docs/results-template.md` (tables to fill), `docs/runbook-real-runs.md` (real-run commands), and `citelab export promptfoo` or `citelab export deepeval` (files for those tools).
 
-- Detail tables to fill: `docs/results-template.md`.
-- `--misses` lists missed ids per provider and the ids every provider missed.
-- `citelab export promptfoo` and `citelab export deepeval` write files for those tools. Core code never imports them. NeMo rails stay inside each provider.
-- Real-run commands: `docs/runbook-real-runs.md`.
+## Running a fair A/B
+
+- Pair the arms on the same questions, interleaved, with a rotating order.
+- Send cache bypass and one deadline on every call.
+- Grade every arm with one grader.
+- Repeat one arm as the noise floor.
+- Write the pass rule in numbers before any run.
+- Set abort rules, and report false answers first.
+
+Details: [docs/ab-runs.md](docs/ab-runs.md).
 
 ## Safety
 
@@ -109,7 +113,7 @@ sequenceDiagram
   Note over C,P: a crash skips DELETE, the next run sweeps the id
 ```
 
-## Reading a scorecard
+## Reading a scorecard and baselines
 
 | Outcome | Meaning |
 |---|---|
@@ -133,8 +137,10 @@ Add a case:
 
 1. Pick an id from the contract cases file, such as `I4.2`.
 2. Write the case in a suite file under `src/citelab/suites/`.
-3. Add a defect to the FakeProvider (`src/citelab/fake/defects.py`) and a check under `tests/suites/` that the case fails with it.
+3. Add a defect to the FakeProvider and a check under `tests/suites/` that the case fails with it.
 4. Regenerate the baseline with `baseline accept` from a fake run.
+
+Defects live in `src/citelab/fake/defects*.py`, one module per contract version. Counts and modes: `docs/host-kit.md`.
 
 Add a provider: write a target file for it. No code change.
 

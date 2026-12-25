@@ -1,6 +1,6 @@
 # Conformance cases (contract v0.4, rev 7)
 
-Copied from `reports/contract-v0.4-amendment-rev7.md`, section 11. It is the single source for `--suite contract-v0.4`. Rows marked (host) run against host fakes and are not run by citelab: see docs/coverage.md.
+Copied from `reports/contract-v0.4-amendment-rev7.md`, section 11. It is the single source for `--suite contract-v0.4`. Rows marked (host) run against host fakes and are not run by citelab: see docs/coverage-v0.4.md.
 
 ## Cases
 
