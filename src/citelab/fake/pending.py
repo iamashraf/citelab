@@ -31,4 +31,6 @@ def retain_pending(
 def commit_delay(cfg: Settings, rec: Record, pending: dict[str, Record]) -> float:
     """A retain commit that finds a pending target revision comes first, unless FIFO."""
     first = rec.keep_superseded and any(t in pending for t in rec.supersedes)
-    return ASYNC_DELAY_S / 3 if first and not cfg.commit_fifo else ASYNC_DELAY_S
+    if first:  # FIFO: the retain commit waits long enough for the pending revision to commit
+        return ASYNC_DELAY_S * 2 if cfg.commit_fifo else ASYNC_DELAY_S / 3
+    return ASYNC_DELAY_S
