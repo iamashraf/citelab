@@ -9,6 +9,15 @@ TOMB = {"v04": True, "supersedes_mode": "tombstone"}
 GATED = {"v04": True, "score_gated": True}
 SHED = {"v04": True, "max_concurrency": 1, "service_delay_s": 0.3}  # a burst finds no free slot
 
+# more defects that one case must fail against (the table above holds one per case)
+MORE = {
+    "E-37": (
+        "v4_async_target_lost",
+        "v4_async_pending_left_stuck",
+        "v4_async_mixed_revision",
+    )
+}
+
 # cases that no run can reach: they always skip, with the reason of their case
 UNREACHABLE = {"E-38", "E-41", "E-45", "E-64", "E-67"}
 

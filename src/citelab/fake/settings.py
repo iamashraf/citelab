@@ -38,6 +38,7 @@ class Settings:
     ingest_token: str = field(default=DEFAULT_INGEST_TOKEN, repr=False)
     ingest: bool = True
     ingest_async: bool = False
+    commit_fifo: bool = False  # async commits run in accept order (E8 sets no order)
     updated_since_floor: bool = False  # whole-second updated_at, and a filter floored to match
     clock_offset_s: float = 0.0  # the provider clock minus the real one
     clock_tick_s: float = 0.0  # updated_at is a multiple of this many seconds (0: exact)

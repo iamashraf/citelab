@@ -6,6 +6,7 @@ from threading import Barrier, BrokenBarrierError
 from typing import Any
 
 from citelab.clients import Reply
+from citelab.documents import content_sha256
 from citelab.suites.base import Need, case, expect, expect_status, skip
 from citelab.suites.context import SEED_LABEL, SEED_QUERY, Ctx
 from citelab.suites.read_support import LABELS, nonsense_query
@@ -80,15 +81,23 @@ def async_pending_revision(ctx: Ctx) -> None:
     _async(ctx)
     a = ed(ctx, "E-37", "a", A_DATE)
     store(ctx, a)
-    written(ctx, ctx.put(rev2(a)), "put")
+    later = rev2(a)
+    written(ctx, ctx.put(later), "put")
     if state(ctx, a).get("state") != "pending":
         skip(MOMENT)
     b = ed(ctx, "E-37", "b", B_DATE, supersedes=(a.id,), keep_superseded=True)
     written(ctx, ctx.put(b), "put")
     expect(ctx.await_state(b.id).obj().get("state") == "indexed", "not_indexed")
-    got = state(ctx, a)
-    expect(got.get("superseded_by") == b.id and got.get("revision") == 1, "live_revision_lost")
-    expect(got.get("state") == "indexed", "target_not_indexed")
+    got = ctx.await_state(a.id).obj()
+    # E8 sets no commit order. Either B commits first and revision 2 fails with superseded,
+    # or revision 2 commits first and is the revision that B retains.
+    failed = got.get("state") == "failed" and (got.get("error") or {}).get("code") == "superseded"
+    expect(got.get("state"), "live_revision_lost")  # a withdrawn or missing target
+    expect(got.get("state") == "indexed" or failed, "pending_revision_unsettled")
+    expect(got.get("superseded_by") == b.id, "live_revision_lost")
+    kept = {1: content_sha256(a.text), 2: content_sha256(later.text)}.get(got.get("revision"))
+    expect(kept is not None, "live_revision_lost")
+    expect(failed or got.get("content_sha256") == kept, "mixed_revision")
 
 
 @case("E-72", "A target that is restored but still pending is refused until indexed", needs=INGEST)

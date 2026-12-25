@@ -30,7 +30,7 @@ These rows test a host library against host fakes. citelab lists them and does n
 | Case | Not tested | Why |
 |---|---|---|
 | E-20 | retain_target_withdrawn in the log | Checked only when the target file has a log path. |
-| E-37 | The failed state of the pending revision | A GET shows one record. The case checks the retained revision 1 and the link. |
+| E-37 | The failed state of the pending revision | A GET shows one record. The contract sets no commit order, so the case accepts both: revision 1 retained with revision 2 failed, or revision 2 committed first and retained. It checks the link, that the revision settles, and that no revision is mixed with the other's text. |
 | E-47 | No 200 none reason deadline for load | From outside, work that ran out of time looks the same. |
 | E-64 | Folder or corpus ids | Step 1 of E6 for ids a PUT cannot create has no scratch case. |
 | E17 | An id that fails the id pattern | Same reason as E-64. |

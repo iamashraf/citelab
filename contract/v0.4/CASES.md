@@ -48,7 +48,7 @@ Fixtures: P = [public], V = [verified]. A has effective_date 2025-01-01, B 2026-
 | E-34 | A and B share a section; E-03; DELETE A | as_of 2025-06-01 and include_superseded with A's text | No item with document_id A; no sha256 that occurs only in A |
 | E-35 | E-03 | GET /v1/documents?updated_since before B | A listed with superseded_by B, state indexed |
 | E-36 | E-03 | tombstone PUT D supersedes [A] | 409 superseded, field supersedes |
-| E-37 (async) | A rev 1 indexed, rev 2 pending | retain PUT B supersedes [A], wait for commit | A rev 1 retained; rev 2 failed, error superseded |
+| E-37 (async) | A rev 1 indexed, rev 2 pending | retain PUT B supersedes [A], wait for commit | A rev 1 retained; rev 2 failed, error superseded. The contract sets no commit order, so the case also accepts rev 2 committing first and being the retained revision |
 | E-38 | seed or folder document F with superseded_by and no valid_until | as_of any date; include_superseded | Never for as_of; returned with valid_until null. Also a pass: the provider seeds F as a withdrawn tombstone and returns it for neither. With the optional seed retain, a host PUT of F is 409 superseded instead of 409 withdrawn; both pass |
 | E-39 | E-03 | PUT B rev 2 without keep_superseded; PUT Z keep_superseded true, no supersedes; PUT Z keep_superseded "true" | 422 invalid, field keep_superseded, all three (row 1 fails at step 5, before the target step 6; rows 2 and 3 fail at step 1) |
 | E-40 | E-03 | retain PUT C supersedes [A, B] (Synapse flattened chain) | 200. A unchanged (still superseded_by B), B superseded_by C. Synapse expected 409; changed, see D4 |

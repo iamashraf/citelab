@@ -34,6 +34,9 @@ V04_DEFECTS: dict[str, str] = {
     "v4_async_supersede_early": "E-30: an async retain PUT hides the target before it commits",
     "v4_async_pending_target_ok": "E-31: a retain PUT accepts a target that is only pending",
     "v4_async_pending_rev_wins": "E-37: a target's pending revision survives the retain commit",
+    "v4_async_target_lost": "E-37: the retain commit drops a target that has a pending revision",
+    "v4_async_pending_left_stuck": "E-37: the pending revision of a retained target never settles",
+    "v4_async_mixed_revision": "E-37: the retained revision 1 carries the text of revision 2",
     # restore after DELETE reason=unrouted (E17)
     "v4_restore_current": "E-23: a restored edition is stored current",
     "v4_restore_ignores_withdrawn_naming": "E-49: a withdrawn naming record does not restore",

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from citelab.fake.defects_v04 import V04_DEFECTS
 from citelab.suites.catalog import case_key, load_suite
-from suites.checks_v04 import CHECKS, UNREACHABLE
+from suites.checks_v04 import CHECKS, MORE, UNREACHABLE
 
 ROOT = Path(__file__).resolve().parent.parent
 CASE_ID = re.compile(r"E-\d\d[a-d]?")
@@ -44,7 +44,8 @@ def test_every_case_is_shown_to_fail_against_a_broken_provider_or_cannot_run():
 
 
 def test_every_v04_defect_is_used_by_a_case():
-    assert {c.defect for c in CHECKS.values()} >= set(V04_DEFECTS)
+    used = {c.defect for c in CHECKS.values()} | {d for ds in MORE.values() for d in ds}
+    assert used >= set(V04_DEFECTS)
 
 
 def test_the_host_cases_are_listed_in_the_coverage_doc():

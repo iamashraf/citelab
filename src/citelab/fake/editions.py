@@ -9,9 +9,10 @@ from dataclasses import replace
 from typing import Any
 
 from citelab.fake.errors import ApiError
+from citelab.fake.pending import commit_delay, retain_pending
 from citelab.fake.records import INDEXED, PENDING, Record
 from citelab.fake.settings import Settings
-from citelab.fake.store import ASYNC_DELAY_S, Ghost, Store
+from citelab.fake.store import Ghost, Store
 from citelab.fake.validate import Put, invalid
 
 
@@ -220,10 +221,7 @@ class EditionStore(Store):
         return rec
 
     def _delay(self, rec: Record) -> float:
-        """A retain commit that finds a target's pending revision comes first (E8, E-37)."""
-        if rec.keep_superseded and any(t in self._prev for t in rec.supersedes):
-            return ASYNC_DELAY_S / 3
-        return ASYNC_DELAY_S
+        return commit_delay(self._cfg, rec, self._prev)
 
     def _finalize(self, rec: Record, d: frozenset[str]) -> Record:
         if not rec.keep_superseded and rec.superseded_by is None:
@@ -252,7 +250,9 @@ class EditionStore(Store):
             if cur is None or t == done.id:
                 continue
             if cur.state == PENDING and t in self._prev and "v4_async_pending_rev_wins" not in d:
-                cur = self._prev.pop(t)  # E8: the live revision is retained, the pending fails
+                cur = retain_pending(self._records, t, cur, self._prev.pop(t), done, d)  # E8
+                if cur is None:
+                    continue
             again = cur.superseded_by == done.id and "v4_later_rev_resets_links" in d
             if cur.live and (cur.superseded_by is None or again or "v4_second_successor_ok" in d):
                 bump = 1 if "v4_bumps_target_revision" in d else 0
