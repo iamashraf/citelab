@@ -1,6 +1,6 @@
 # Conformance cases (contract v0.4, rev 7)
 
-Copied from `reports/contract-v0.4-amendment-rev7.md`, section 11. It is the single source for `--suite contract-v0.4`. Rows marked (host) run against host fakes and are not run by citelab: see docs/coverage-v0.4.md.
+Copied from `reports/contract-v0.4-amendment-rev7.md`, section 11. It is the single source for `--suite contract-v0.4`. The E-37 row differs from the copy on purpose: the contract sets no commit order, so the row also accepts revision 2 committing first. Rows marked (host) run against host fakes and are not run by citelab: see docs/coverage-v0.4.md.
 
 ## Cases
 
